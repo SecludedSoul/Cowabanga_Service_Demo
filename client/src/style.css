@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens ported from the Stitch export (docs/designs/*) so the exported
+ * class names (bg-dark-surface-container, p-gutter-md, text-label-lg…) work as-is.
+ * Hex values follow CLAUDE.md / DESIGN_AGENT.md, which are authoritative over the mockup.
+ */
+@theme {
+  --color-brand-yellow: #ffd000;
+  --color-on-brand-yellow: #181818;
+  --color-brand-black: #181818;
+  --color-success: #22c55e;
+  --color-on-success: #0b1f10;
+  --color-warning: #f97316;
+  --color-on-warning: #1a0e03;
+  --color-danger: #ef4444;
+  --color-on-danger: #ffffff;
+  --color-olive-gold: #786a38;
+  --color-deep-teal: #006b6b;
+
+  --color-dark-surface: #181818;
+  --color-dark-surface-dim: #121212;
+  --color-dark-surface-container-lowest: #181818;
+  --color-dark-surface-container-low: #222222;
+  --color-dark-surface-container: #262626;
+  --color-dark-surface-container-high: #2e2e2e;
+  --color-dark-surface-container-highest: #383838;
+  --color-dark-on-surface: #faf8f2;
+  --color-dark-on-surface-variant: #a3a3a3;
+  --color-dark-outline: #6b6b6b;
+  --color-dark-outline-variant: #333333;
+  --color-dark-gold-border: #3a3528;
+  --color-dark-secondary: #e6b800;
+
+  --radius-sm: 4px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+
+  --font-display: 'Sofia Sans Condensed', 'IBM Plex Sans Thai', sans-serif;
+  --font-headline: 'Sofia Sans Condensed', 'IBM Plex Sans Thai', sans-serif;
+  --font-title: 'Afacad Flux', 'IBM Plex Sans Thai', sans-serif;
+  --font-body: 'Afacad Flux', 'IBM Plex Sans Thai', sans-serif;
+  --font-label: 'Afacad Flux', 'IBM Plex Sans Thai', sans-serif;
+
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 42px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-lg-mobile: 26px;
+  --text-headline-lg-mobile--line-height: 32px;
+  --text-headline-lg-mobile--font-weight: 700;
+  --text-headline-md: 28px;
+  --text-headline-md--line-height: 34px;
+  --text-headline-md--font-weight: 700;
+  --text-title-lg: 22px;
+  --text-title-lg--line-height: 28px;
+  --text-title-lg--font-weight: 600;
+  --text-title-md: 18px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--font-weight: 600;
+  --text-body-md: 16px;
+  --text-body-md--line-height: 24px;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-label-lg: 15px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.25px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 13px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--letter-spacing: 0.5px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.5px;
+  --text-label-sm--font-weight: 600;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  background: var(--color-dark-surface);
+  color: var(--color-dark-on-surface);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--color-brand-yellow);
+  color: var(--color-on-brand-yellow);
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 1;
+}

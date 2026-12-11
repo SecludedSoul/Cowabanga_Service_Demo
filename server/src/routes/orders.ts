@@ -1,0 +1,85 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { bangkokDayRange } from '../lib/time';
+import { requireRole, verifyToken } from '../middleware/auth';
+import {
+  advanceKitchenStatus,
+  completeOrder,
+  createOrder,
+  listOrders,
+  markPaid,
+  voidOrder,
+} from '../services/orders';
+import { addSseClient } from '../services/sse';
+
+export const ordersRouter = Router();
+
+// Every order route needs a session. Roles are enforced per route below.
+ordersRouter.use(verifyToken);
+
+const COUNTER = ['CASHIER', 'MANAGER', 'OWNER'] as const;
+const KITCHEN = ['STAFF', 'MANAGER', 'OWNER'] as const;
+const ANY_ORDER_VIEWER = ['CASHIER', 'STAFF', 'MANAGER', 'OWNER'] as const;
+
+const idParam = z.object({ id: z.string().uuid() });
+const paymentMethod = z.enum(['CASH', 'PROMPTPAY', 'CARD']);
+
+// GET /api/orders/stream — live updates for POS, kitchen and dashboard (SSE, cookie-auth).
+ordersRouter.get('/stream', requireRole([...ANY_ORDER_VIEWER]), (req, res) => {
+  addSseClient(res);
+});
+
+// GET /api/orders?scope=active|today
+ordersRouter.get('/', requireRole([...ANY_ORDER_VIEWER]), async (req, res) => {
+  const scope = z.enum(['active', 'today']).default('active').parse(req.query.scope ?? undefined);
+  const { start, end } = bangkokDayRange();
+  res.json({ orders: await listOrders(scope, start, end) });
+});
+
+// POST /api/orders — confirm & send to kitchen (FIFO stock deduction happens here).
+const createSchema = z.object({
+  items: z
+    .array(z.object({ menuItemId: z.string().uuid(), quantity: z.number().int().min(1).max(99) }))
+    .min(1)
+    .max(50),
+  paymentMethod,
+  payNow: z.boolean(),
+});
+
+ordersRouter.post('/', requireRole([...COUNTER]), async (req, res) => {
+  const body = createSchema.parse(req.body);
+  const result = await createOrder(body, req.user!.id);
+  res.status(201).json(result);
+});
+
+// POST /api/orders/:id/accept  NEW -> PREPARING
+ordersRouter.post('/:id/accept', requireRole([...KITCHEN]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ order: await advanceKitchenStatus(id, 'PREPARING', req.user!.id) });
+});
+
+// POST /api/orders/:id/ready  PREPARING -> READY
+ordersRouter.post('/:id/ready', requireRole([...KITCHEN]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ order: await advanceKitchenStatus(id, 'READY', req.user!.id) });
+});
+
+// POST /api/orders/:id/pay  { paymentMethod } — settle a Pay Later order
+ordersRouter.post('/:id/pay', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { paymentMethod: method } = z.object({ paymentMethod }).parse(req.body);
+  res.json({ order: await markPaid(id, method) });
+});
+
+// POST /api/orders/:id/complete  READY -> COMPLETED (paid or unpaid)
+ordersRouter.post('/:id/complete', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json({ order: await completeOrder(id) });
+});
+
+// POST /api/orders/:id/void  { reason } — soft cancel, MANAGER/OWNER only, audited. No DELETE route exists by design.
+ordersRouter.post('/:id/void', requireRole(['MANAGER', 'OWNER']), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
+  res.json({ order: await voidOrder(id, req.user!.id, reason) });
+});

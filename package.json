@@ -1,0 +1,16 @@
+{
+  "name": "cowabunga-bangkok-service",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "postinstall": "npm --prefix server install --include=dev && npm --prefix client install --include=dev",
+    "dev": "concurrently -k -n api,web -c yellow,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "start": "node server/dist/index.js",
+    "migrate:deploy": "cd server && npx prisma migrate deploy",
+    "typecheck": "npm --prefix client run typecheck && npm --prefix server run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

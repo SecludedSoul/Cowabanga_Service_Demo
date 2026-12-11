@@ -1,0 +1,324 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import BrandLogo from '@/components/BrandLogo.vue';
+import MenuCard from '@/components/MenuCard.vue';
+import StatusBadge from '@/components/StatusBadge.vue';
+import { ApiError } from '@/lib/api';
+import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
+import type { MenuCategory, Order, PaymentMethod } from '@/lib/types';
+import { useAuthStore } from '@/stores/auth';
+import { useCartStore } from '@/stores/cart';
+import { useMenuStore } from '@/stores/menu';
+import { useOrdersStore } from '@/stores/orders';
+
+const auth = useAuthStore();
+const menu = useMenuStore();
+const cart = useCartStore();
+const orders = useOrdersStore();
+const router = useRouter();
+
+const categories: Array<{ key: 'ALL' | MenuCategory; label: string }> = [
+  { key: 'ALL', label: 'All' },
+  { key: 'SIGNATURE_PIZZA', label: 'Signature Pizzas' },
+  { key: 'DRINK', label: 'Drinks' },
+  { key: 'ADD_ON', label: 'Add-ons' },
+];
+const activeCategory = ref<'ALL' | MenuCategory>('ALL');
+const visibleMenu = computed(() =>
+  activeCategory.value === 'ALL' ? menu.items : menu.items.filter((m) => m.category === activeCategory.value),
+);
+
+const methods: Array<{ key: PaymentMethod; label: string }> = [
+  { key: 'CASH', label: 'Cash' },
+  { key: 'PROMPTPAY', label: 'PromptPay' },
+  { key: 'CARD', label: 'Card' },
+];
+
+// --- clock (Asia/Bangkok) ---
+const clock = ref(bangkokClock());
+let clockTimer: number | undefined;
+
+// --- toast ---
+const toast = ref<{ kind: 'success' | 'warning' | 'error'; text: string } | null>(null);
+let toastTimer: number | undefined;
+function showToast(kind: 'success' | 'warning' | 'error', text: string, ms = 3500) {
+  toast.value = { kind, text };
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toast.value = null), ms);
+}
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
+
+async function sendToKitchen() {
+  if (!cart.lines.length || cart.submitting) return;
+  try {
+    const { order, stockWarnings } = await cart.submit();
+    if (stockWarnings.length) {
+      const names = stockWarnings.map((w) => w.ingredientName).join(', ');
+      showToast('warning', `${order.orderNumber} sent. Stock records short on: ${names}`, 6000);
+    } else {
+      showToast('success', `${order.orderNumber} sent to Kitchen Display`);
+    }
+  } catch (e) {
+    showToast('error', errorText(e), 5000);
+  }
+}
+
+// --- active orders drawer ---
+const drawerOpen = ref(false);
+const payMethodFor = ref<Record<string, PaymentMethod>>({});
+const busyOrder = ref<string | null>(null);
+
+async function run(order: Order, fn: () => Promise<void>) {
+  busyOrder.value = order.id;
+  try {
+    await fn();
+  } catch (e) {
+    showToast('error', errorText(e), 5000);
+  } finally {
+    busyOrder.value = null;
+  }
+}
+const settle = (o: Order) => run(o, () => orders.pay(o.id, payMethodFor.value[o.id] ?? o.paymentMethod));
+const handOver = (o: Order) => run(o, () => orders.complete(o.id));
+
+const statusLabel = (o: Order) =>
+  o.orderStatus === 'PREPARING' ? 'In oven' : o.orderStatus === 'COMPLETED' ? 'Handed over' : o.orderStatus.toLowerCase();
+const statusTone = (o: Order) => (o.orderStatus === 'READY' ? 'success' : o.orderStatus === 'NEW' ? 'warning' : 'neutral');
+
+async function signOut() {
+  await auth.logout();
+  await router.push('/login');
+}
+
+onMounted(async () => {
+  clockTimer = window.setInterval(() => (clock.value = bangkokClock()), 15_000);
+  await Promise.all([menu.load(), orders.load()]).catch((e) => showToast('error', errorText(e), 6000));
+  orders.connect();
+});
+onBeforeUnmount(() => {
+  window.clearInterval(clockTimer);
+  window.clearTimeout(toastTimer);
+  orders.disconnect();
+});
+</script>
+
+<template>
+  <div class="min-h-screen flex flex-col">
+    <!-- Header -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-md">
+        <BrandLogo />
+        <span class="hidden sm:inline-block h-6 w-px bg-dark-outline-variant" aria-hidden="true"></span>
+        <span class="hidden sm:inline-block font-label text-label-md text-brand-yellow uppercase tracking-wider">POS Counter</span>
+      </div>
+      <div class="flex items-center gap-gutter-sm">
+        <button
+          type="button"
+          class="min-h-[48px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center gap-gutter-xs font-label text-label-md"
+          @click="drawerOpen = true"
+        >
+          <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">receipt_long</span>
+          Orders
+          <span class="px-gutter-sm rounded-full bg-brand-yellow text-on-brand-yellow tabular-nums">{{ orders.orders.length }}</span>
+        </button>
+        <div class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">person</span>
+          <span class="font-label text-label-md">{{ auth.user?.displayName }}</span>
+        </div>
+        <div class="hidden md:flex min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant items-center gap-gutter-xs" :title="orders.connected ? 'Live' : 'Reconnecting…'">
+          <span class="w-2 h-2 rounded-full" :class="orders.connected ? 'bg-success' : 'bg-warning'" aria-hidden="true"></span>
+          <span class="font-label text-label-sm tabular-nums">{{ clock }} BKK</span>
+        </div>
+        <button type="button" class="min-h-[48px] min-w-[48px] rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" aria-label="Sign out" @click="signOut">
+          <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 grid grid-cols-1 md:grid-cols-[65fr_35fr] items-stretch">
+      <!-- Menu -->
+      <section aria-label="Menu Catalog" class="p-gutter-lg bg-dark-surface flex flex-col gap-gutter-lg md:border-r border-dark-outline-variant">
+        <div class="flex flex-wrap items-center gap-gutter-sm" role="tablist" aria-label="Menu Categories">
+          <button
+            v-for="c in categories"
+            :key="c.key"
+            type="button"
+            role="tab"
+            :aria-selected="activeCategory === c.key"
+            class="min-h-[48px] px-gutter-lg rounded-full font-label text-label-lg transition-colors"
+            :class="activeCategory === c.key
+              ? 'bg-brand-yellow text-on-brand-yellow'
+              : 'bg-dark-surface-container border border-dark-outline-variant hover:border-brand-yellow'"
+            @click="activeCategory = c.key"
+          >
+            {{ c.label }}
+          </button>
+        </div>
+
+        <p v-if="menu.loading && !menu.items.length" class="text-dark-on-surface-variant">Loading menu…</p>
+        <div class="grid grid-cols-2 gap-gutter-md">
+          <MenuCard v-for="m in visibleMenu" :key="m.id" :menu="m" @add="cart.add" />
+        </div>
+      </section>
+
+      <!-- Cart -->
+      <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-lg md:sticky md:top-[73px] md:h-[calc(100vh-73px)]">
+        <div class="flex flex-col gap-gutter-md min-h-0">
+          <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant">
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm text-brand-yellow uppercase">Current order</span>
+              <h2 class="font-headline text-headline-md uppercase">New order</h2>
+            </div>
+            <span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-label text-label-sm tabular-nums">
+              {{ cart.itemCount }} {{ cart.itemCount === 1 ? 'Item' : 'Items' }}
+            </span>
+          </div>
+
+          <p v-if="!cart.lines.length" class="text-dark-on-surface-variant font-body text-body-md">Tap a menu card to start an order.</p>
+          <div class="flex flex-col gap-gutter-sm overflow-y-auto">
+            <div
+              v-for="l in cart.lines"
+              :key="l.menu.id"
+              class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between gap-gutter-sm"
+            >
+              <div class="flex flex-col min-w-0">
+                <span class="font-label text-label-lg truncate">{{ l.menu.name }}</span>
+                <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.menu.price * l.quantity) }}</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button type="button" aria-label="Decrease quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.menu.id, -1)">
+                  <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+                </button>
+                <span class="w-6 text-center font-title text-title-md tabular-nums">{{ l.quantity }}</span>
+                <button type="button" aria-label="Increase quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.menu.id, 1)">
+                  <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md pt-gutter-md border-t border-dark-outline-variant">
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-dark-on-surface-variant">Subtotal</span>
+              <span class="font-title text-title-md tabular-nums">{{ formatTHBLong(cart.total) }}</span>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-xs">
+              <span class="font-title text-title-lg">Total</span>
+              <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.total) }}</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment status</span>
+            <div class="grid grid-cols-2 gap-gutter-sm p-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline-variant">
+              <button type="button" class="min-h-[48px] rounded-full font-label text-label-lg transition-colors" :class="cart.payNow ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="cart.payNow = true">Pay Now</button>
+              <button type="button" class="min-h-[48px] rounded-full font-label text-label-lg transition-colors" :class="!cart.payNow ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="cart.payNow = false">Pay Later</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment method</span>
+            <div class="grid grid-cols-3 gap-gutter-sm">
+              <button
+                v-for="m in methods"
+                :key="m.key"
+                type="button"
+                class="min-h-[48px] px-gutter-sm rounded-full bg-dark-surface-container border font-label text-label-md transition-colors"
+                :class="cart.paymentMethod === m.key ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant hover:border-brand-yellow'"
+                @click="cart.paymentMethod = m.key"
+              >
+                {{ m.label }}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            :disabled="!cart.lines.length || cart.submitting"
+            class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
+            @click="sendToKitchen"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">skillet</span>
+            {{ cart.submitting ? 'Sending…' : 'Send Order to Kitchen' }}
+          </button>
+
+          <div
+            v-if="toast"
+            role="status"
+            class="p-gutter-sm rounded-lg flex items-center justify-center gap-gutter-xs text-center font-label text-label-md"
+            :class="{ 'bg-success text-on-success': toast.kind === 'success', 'bg-warning text-on-warning': toast.kind === 'warning', 'bg-danger text-on-danger': toast.kind === 'error' }"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">{{ toast.kind === 'success' ? 'check_circle' : 'warning' }}</span>
+            {{ toast.text }}
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Active orders drawer -->
+    <div v-if="drawerOpen" class="fixed inset-0 z-40 flex justify-end">
+      <div class="absolute inset-0 bg-black/60" @click="drawerOpen = false"></div>
+      <section aria-label="Active Orders" class="relative w-full max-w-[460px] h-full bg-dark-surface-container-low border-l border-dark-outline-variant flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between border-b border-dark-outline-variant">
+          <div class="flex flex-col">
+            <span class="font-label text-label-sm text-brand-yellow uppercase">Current shift</span>
+            <h2 class="font-headline text-headline-md uppercase">Active orders</h2>
+          </div>
+          <button type="button" aria-label="Close" class="w-12 h-12 rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="drawerOpen = false">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
+          <p v-if="!orders.byAge.length" class="text-dark-on-surface-variant">No active orders.</p>
+          <article v-for="o in orders.byAge" :key="o.id" class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-headline text-headline-md tabular-nums">#{{ o.orderNumber }}</span>
+              <div class="flex gap-gutter-xs">
+                <StatusBadge :tone="statusTone(o)">{{ statusLabel(o) }}</StatusBadge>
+                <StatusBadge :tone="o.paymentStatus === 'PAID' ? 'success' : 'warning'">{{ o.paymentStatus }}</StatusBadge>
+              </div>
+            </div>
+            <ul class="text-body-md text-dark-on-surface-variant">
+              <li v-for="i in o.items" :key="i.id">{{ i.quantity }}× {{ i.name }}</li>
+            </ul>
+            <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
+              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ o.paymentMethod }}</span>
+              <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
+            </div>
+
+            <template v-if="o.paymentStatus === 'UNPAID'">
+              <div class="grid grid-cols-3 gap-gutter-xs">
+                <button
+                  v-for="m in methods"
+                  :key="m.key"
+                  type="button"
+                  class="min-h-[48px] rounded-full bg-dark-surface border font-label text-label-sm"
+                  :class="(payMethodFor[o.id] ?? o.paymentMethod) === m.key ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
+                  @click="payMethodFor[o.id] = m.key"
+                >
+                  {{ m.label }}
+                </button>
+              </div>
+              <button type="button" :disabled="busyOrder === o.id" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(o)">
+                Mark paid
+              </button>
+            </template>
+            <button
+              v-if="o.orderStatus === 'READY'"
+              type="button"
+              :disabled="busyOrder === o.id"
+              class="min-h-[48px] rounded-full bg-success text-on-success font-label text-label-lg disabled:opacity-50"
+              @click="handOver(o)"
+            >
+              Handed to customer
+            </button>
+          </article>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>

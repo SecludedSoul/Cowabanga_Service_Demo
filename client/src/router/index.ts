@@ -1,0 +1,77 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import { LIFF_MOCK, MOCK_STAFF, useAuthStore } from '@/stores/auth';
+import type { UserRole } from '@/lib/types';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    public?: boolean;
+    allowedRoles?: UserRole[];
+  }
+}
+
+export function homeFor(role: UserRole): string {
+  switch (role) {
+    case 'STAFF':
+      return '/liff/orders';
+    case 'ADMIN':
+      return '/admin';
+    case 'OWNER':
+    case 'MANAGER':
+      return '/dashboard';
+    default:
+      return '/pos';
+  }
+}
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/dashboard' }, // guard re-routes by role
+    { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
+    {
+      path: '/pos',
+      component: () => import('@/views/pos/PosView.vue'),
+      meta: { allowedRoles: ['CASHIER', 'MANAGER', 'OWNER'] },
+    },
+    {
+      path: '/liff/orders',
+      component: () => import('@/views/liff/LiffOrdersView.vue'),
+      meta: { allowedRoles: ['STAFF', 'MANAGER', 'OWNER'] },
+    },
+
+    { path: '/dashboard', component: () => import('@/views/dashboard/DashboardView.vue'), meta: { allowedRoles: ['OWNER', 'MANAGER'] } },
+    { path: '/schedule', component: () => import('@/views/schedule/ScheduleView.vue'), meta: { allowedRoles: ['MANAGER', 'OWNER'] } },
+    { path: '/admin', component: () => import('@/views/admin/AdminView.vue'), meta: { allowedRoles: ['ADMIN', 'OWNER'] } },
+    { path: '/liff/clock-in', component: () => import('@/views/liff/LiffClockInView.vue'), meta: { allowedRoles: ['STAFF'] } },
+    { path: '/liff/stock', component: () => import('@/views/liff/LiffStockView.vue'), meta: { allowedRoles: ['STAFF', 'ADMIN', 'MANAGER'] } },
+
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+});
+
+// Layer 1 of two-layer RBAC (the API enforces the same rules independently).
+router.beforeEach(async (to) => {
+  const auth = useAuthStore();
+  if (!auth.loaded) await auth.fetchMe();
+
+  const isLiff = to.path.startsWith('/liff/');
+
+  if (!auth.user && isLiff) {
+    try {
+      if (LIFF_MOCK) await auth.loginAsMockStaff(MOCK_STAFF[0].lineUserId);
+      else await auth.loginWithLiff();
+    } catch (err) {
+      console.error('LIFF sign-in failed', err);
+    }
+  }
+
+  if (to.meta.public) {
+    return auth.user && to.path === '/login' ? homeFor(auth.user.role) : true;
+  }
+  if (!auth.user) return { path: '/login', query: { redirect: to.fullPath } };
+
+  if (to.path === '/' ) return homeFor(auth.user.role);
+  const allowed = to.meta.allowedRoles;
+  if (allowed && !allowed.includes(auth.user.role)) return homeFor(auth.user.role);
+  return true;
+});

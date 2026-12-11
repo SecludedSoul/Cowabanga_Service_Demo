@@ -1,0 +1,327 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  OWNER
+  MANAGER
+  ADMIN
+  CASHIER
+  STAFF
+}
+
+enum MenuCategory {
+  SIGNATURE_PIZZA
+  DRINK
+  ADD_ON
+}
+
+enum OrderStatus {
+  NEW
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  PROMPTPAY
+  CARD
+}
+
+enum BatchStatus {
+  ACTIVE
+  DEPLETED
+  EXPIRED
+  DISCARDED
+}
+
+enum StockTxType {
+  STOCK_IN
+  AUTO_DEDUCT
+  WASTE
+  MANUAL_ADJUST
+}
+
+enum ShiftDuty {
+  LINE_COOK
+  CASHIER
+  PREP
+  MANAGER_ON_DUTY
+}
+
+enum AttendanceStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AuditAction {
+  VOID_ORDER
+  MANUAL_STOCK_ADJUST
+  SHIFT_VERIFY
+  SHIFT_REJECT
+  MENU_UPDATE
+  RECIPE_UPDATE
+}
+
+// ==========================================
+// 1. USERS & RBAC
+// ==========================================
+
+model User {
+  id           String   @id @default(uuid())
+  username     String?  @unique
+  passwordHash String?  @map("password_hash")
+  pinHash      String?  @map("pin_hash") // สำหรับ Cashier สลับกะเร็วบน iPad
+  lineUserId   String?  @unique @map("line_user_id") // สำหรับ LINE LIFF / Messaging API
+  displayName  String   @map("display_name")
+  role         UserRole @default(STAFF)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  cashierOrders         Order[]            @relation("OrderCashier")
+  kitchenAcceptedOrders Order[]            @relation("OrderKitchenAcceptedBy")
+  voidedOrders          Order[]            @relation("OrderVoidedBy")
+  receivedBatches       InventoryBatch[]   @relation("BatchReceivedBy")
+  stockTransactions     StockTransaction[] @relation("StockTxActor")
+  assignedShifts        Shift[]            @relation("ShiftStaff")
+  createdShifts         Shift[]            @relation("ShiftCreatedBy")
+  attendanceLogs        AttendanceLog[]    @relation("AttendanceStaff")
+  verifiedAttendances   AttendanceLog[]    @relation("AttendanceVerifiedBy")
+  auditLogs             AuditLog[]         @relation("AuditActor")
+
+  @@map("users")
+}
+
+// ==========================================
+// 2. MENU, INGREDIENTS & RECIPE (BOM)
+// ==========================================
+
+model MenuItem {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  category    MenuCategory @default(SIGNATURE_PIZZA)
+  description String?
+  price       Decimal      @db.Decimal(10, 2)
+  imageUrl    String?      @map("image_url")
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  recipeItems RecipeItem[]
+  orderItems  OrderItem[]
+
+  @@map("menu_items")
+}
+
+model Ingredient {
+  id                    String   @id @default(uuid())
+  name                  String   @unique
+  unit                  String // เช่น "g", "ml", "ball", "bottle"
+  minStockThreshold     Decimal  @map("min_stock_threshold") @db.Decimal(10, 2)
+  defaultShelfLifeDays  Int      @default(3) @map("default_shelf_life_days")
+  alertBeforeExpiryDays Int      @default(2) @map("alert_before_expiry_days")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  recipeItems       RecipeItem[]
+  batches           InventoryBatch[]
+  stockTransactions StockTransaction[]
+
+  @@map("ingredients")
+}
+
+model RecipeItem {
+  id               String  @id @default(uuid())
+  menuItemId       String  @map("menu_item_id")
+  ingredientId     String  @map("ingredient_id")
+  quantityRequired Decimal @map("quantity_required") @db.Decimal(10, 2)
+
+  menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([menuItemId, ingredientId])
+  @@map("recipe_items")
+}
+
+// ==========================================
+// 3. POS ORDERS (NO HARD DELETE — VOID ONLY)
+// ==========================================
+
+model Order {
+  id                  String        @id @default(uuid())
+  orderNumber         String        @unique @map("order_number") // เช่น "CB-1042"
+  orderStatus         OrderStatus   @default(NEW) @map("order_status")
+  paymentStatus       PaymentStatus @default(UNPAID) @map("payment_status")
+  paymentMethod       PaymentMethod @map("payment_method")
+  subtotal            Decimal       @db.Decimal(10, 2)
+  totalAmount         Decimal       @map("total_amount") @db.Decimal(10, 2)
+  cashierId           String        @map("cashier_id")
+  kitchenAcceptedById String?       @map("kitchen_accepted_by_id")
+  voidedById          String?       @map("voided_by_id")
+  voidReason          String?       @map("void_reason")
+  voidedAt            DateTime?     @map("voided_at")
+  paidAt              DateTime?     @map("paid_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  cashier           User               @relation("OrderCashier", fields: [cashierId], references: [id])
+  kitchenAcceptedBy User?              @relation("OrderKitchenAcceptedBy", fields: [kitchenAcceptedById], references: [id])
+  voidedBy          User?              @relation("OrderVoidedBy", fields: [voidedById], references: [id])
+  items             OrderItem[]
+  stockTransactions StockTransaction[]
+
+  @@index([createdAt])
+  @@index([orderStatus])
+  @@index([paymentStatus])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                String  @id @default(uuid())
+  orderId           String  @map("order_id")
+  menuItemId        String  @map("menu_item_id")
+  menuNameSnapshot  String  @map("menu_name_snapshot")
+  unitPriceSnapshot Decimal @map("unit_price_snapshot") @db.Decimal(10, 2)
+  quantity          Int
+  lineTotal         Decimal @map("line_total") @db.Decimal(10, 2)
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+// ==========================================
+// 4. INVENTORY BATCHES (FIFO) & STOCK LOGS
+// ==========================================
+
+model InventoryBatch {
+  id                String      @id @default(uuid())
+  ingredientId      String      @map("ingredient_id")
+  batchCode         String      @map("batch_code")
+  initialQuantity   Decimal     @map("initial_quantity") @db.Decimal(10, 2)
+  remainingQuantity Decimal     @map("remaining_quantity") @db.Decimal(10, 2)
+  receivedAt        DateTime    @default(now()) @map("received_at")
+  expiresAt         DateTime    @map("expires_at")
+  status            BatchStatus @default(ACTIVE)
+  receivedById      String      @map("received_by_id")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  ingredient   Ingredient         @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  receivedBy   User               @relation("BatchReceivedBy", fields: [receivedById], references: [id])
+  transactions StockTransaction[]
+
+  // Index สำคัญสำหรับตัดสต็อกแบบ FIFO (ดึงล็อตที่ ACTIVE และหมดอายุเร็วสุดก่อน)
+  @@index([ingredientId, status, expiresAt])
+  @@map("inventory_batches")
+}
+
+model StockTransaction {
+  id            String      @id @default(uuid())
+  ingredientId  String      @map("ingredient_id")
+  batchId       String?     @map("batch_id")
+  orderId       String?     @map("order_id")
+  type          StockTxType
+  quantityDelta Decimal     @map("quantity_delta") @db.Decimal(10, 2) // + รับเข้า, - ตัดออก/ทิ้ง
+  reason        String?
+  actorId       String      @map("actor_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  ingredient Ingredient      @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  batch      InventoryBatch? @relation(fields: [batchId], references: [id])
+  order      Order?          @relation(fields: [orderId], references: [id])
+  actor      User            @relation("StockTxActor", fields: [actorId], references: [id])
+
+  @@index([ingredientId, createdAt])
+  @@map("stock_transactions")
+}
+
+// ==========================================
+// 5. SHIFTS, DYNAMIC HEADSHIFT & CLOCK-IN
+// ==========================================
+
+model Shift {
+  id          String    @id @default(uuid())
+  staffId     String    @map("staff_id")
+  shiftDate   DateTime  @map("shift_date") @db.Date
+  startTime   DateTime  @map("start_time")
+  endTime     DateTime  @map("end_time")
+  duty        ShiftDuty
+  isHeadShift Boolean   @default(false) @map("is_head_shift") // เช็กสิทธิ์ยืนยัน Clock-in แบบ Dynamic
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  staff         User           @relation("ShiftStaff", fields: [staffId], references: [id])
+  createdBy     User           @relation("ShiftCreatedBy", fields: [createdById], references: [id])
+  attendanceLog AttendanceLog?
+
+  @@index([shiftDate, isHeadShift])
+  @@index([staffId, shiftDate])
+  @@map("shifts")
+}
+
+model AttendanceLog {
+  id           String           @id @default(uuid())
+  shiftId      String           @unique @map("shift_id")
+  staffId      String           @map("staff_id")
+  clockInAt    DateTime         @map("clock_in_at")
+  clockOutAt   DateTime?        @map("clock_out_at")
+  status       AttendanceStatus @default(PENDING)
+  verifiedById String?          @map("verified_by_id")
+  verifiedAt   DateTime?        @map("verified_at")
+  note         String?
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  shift      Shift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  staff      User  @relation("AttendanceStaff", fields: [staffId], references: [id])
+  verifiedBy User? @relation("AttendanceVerifiedBy", fields: [verifiedById], references: [id])
+
+  @@index([status])
+  @@map("attendance_logs")
+}
+
+// ==========================================
+// 6. SECURITY & AUDIT LOGS
+// ==========================================
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  actorId    String      @map("actor_id")
+  action     AuditAction
+  entityType String      @map("entity_type") // เช่น "Order", "InventoryBatch", "AttendanceLog"
+  entityId   String      @map("entity_id")
+  reason     String?
+  metadata   Json? // เก็บ snapshot ก่อน-หลังแก้
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

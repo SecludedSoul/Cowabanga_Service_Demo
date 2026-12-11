@@ -1,0 +1,37 @@
+import path from 'node:path';
+import dotenv from 'dotenv';
+
+// Load server/.env regardless of the process cwd (works for src/ and dist/).
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const isProduction = process.env.NODE_ENV === 'production';
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+if (isProduction) {
+  if ((process.env.JWT_SECRET ?? '').length < 32) {
+    throw new Error('JWT_SECRET must be at least 32 characters in production');
+  }
+  if (process.env.LIFF_MOCK === 'true') {
+    console.warn('⚠️  LIFF_MOCK=true in production: anyone can sign in as demo staff. Set LIFF_MOCK=false for real users.');
+  }
+}
+
+export const env = {
+  isProduction,
+  port: Number(process.env.PORT) || 3000,
+  databaseUrl: required('DATABASE_URL'),
+  jwtSecret: required('JWT_SECRET'),
+  appUrl: process.env.APP_URL ?? '',
+  /** Server-side twin of VITE_LIFF_MOCK. Never enable in production with real users. */
+  liffMock: process.env.LIFF_MOCK === 'true',
+  /** Numeric LINE Login channel id = the part of the LIFF ID before the dash. */
+  lineLoginChannelId: (process.env.VITE_LINE_LIFF_ID ?? '').split('-')[0] || undefined,
+  lineChannelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined,
+};

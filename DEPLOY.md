@@ -1,0 +1,49 @@
+# Deploying to Railway (checklist)
+
+One web service (Express serves the built Vue app) + one Railway PostgreSQL. Nothing here has been deployed yet.
+
+Railway's `railway.json` "Config as Code" is deprecated for new services, so these are **Dashboard settings**.
+
+## Service settings
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` (runs `prisma generate`, `tsc` for `server/`, `vue-tsc` + `vite build` for `client/`) |
+| Pre-deploy command | `npm run migrate:deploy` (= `cd server && npx prisma migrate deploy`) |
+| Start command | `npm run start` (= `node server/dist/index.js`) |
+| Healthcheck path | `/api/health` |
+
+Do **not** run `prisma migrate dev` in production, and do not use a bare `npx prisma` from the repo root: it would fetch the
+latest Prisma (v7) instead of the pinned v6 in `server/`.
+
+`npm install` at the root triggers `postinstall`, which installs `server/` and `client/` **with** devDependencies
+(the build needs `tsc`, `prisma`, `vite`), even if `NODE_ENV=production` is set.
+
+## Environment variables (service)
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway internal URL) |
+| `JWT_SECRET` | New random string, 32+ chars. The server refuses to start in production with a shorter one. |
+| `NODE_ENV` | `production` |
+| `APP_URL` | The public `https://…` URL of the service |
+| `LIFF_MOCK` | `false` for real users. `true` lets anyone sign in as demo staff without LINE. |
+| `VITE_LIFF_MOCK` | `false` for real users. Read at **build** time, so redeploy after changing it. |
+| `VITE_LINE_LIFF_ID` | Your LIFF ID (also used by the server to derive the LINE Login channel id) |
+| `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, Flex messages are logged, not sent. |
+
+## Before the first real use
+
+1. **Use a separate production database.** The demo seed and all test data (voided test orders, audit rows, a few stock
+   movements) live in whichever database `server/.env` points to.
+2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production.
+3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent).
+4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
+5. LINE: add `https://<your-domain>/liff/orders` etc. as the LIFF endpoint URL.
+
+## Local production smoke test
+
+```bash
+npm run build
+NODE_ENV=production PORT=3100 node server/dist/index.js   # then open http://localhost:3100
+```

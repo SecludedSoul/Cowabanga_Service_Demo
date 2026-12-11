@@ -1,0 +1,172 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { toCsv } from '../lib/csv';
+import { prisma } from '../lib/prisma';
+import { bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDateValue } from '../lib/time';
+import { requireRole, verifyToken } from '../middleware/auth';
+
+export const dashboardRouter = Router();
+dashboardRouter.use(verifyToken, requireRole(['OWNER', 'MANAGER']));
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', weekday: 'long' });
+const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** Sum of paid sales (by paid_at, Bangkok day) and count of paid orders. VOID never counts. */
+async function salesBetween(start: Date, end: Date) {
+  const agg = await prisma.order.aggregate({
+    where: { paymentStatus: 'PAID', paidAt: { gte: start, lt: end } },
+    _sum: { totalAmount: true },
+    _count: true,
+  });
+  return { total: agg._sum.totalAmount?.toNumber() ?? 0, count: agg._count };
+}
+
+// GET /api/dashboard/summary
+dashboardRouter.get('/summary', async (_req, res) => {
+  const now = new Date();
+  const { start, end } = bangkokDayRange(now);
+  const lastWeek = bangkokDayRange(new Date(now.getTime() - 7 * DAY_MS));
+  const todayDate = shiftDateValue(bangkokDateString(now));
+
+  const [sales, lastWeekSales, ordersToday, mix, topRows, ingredients, shifts, audit] = await Promise.all([
+    salesBetween(start, end),
+    salesBetween(lastWeek.start, lastWeek.end),
+    prisma.order.count({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' } } }),
+    prisma.order.groupBy({
+      by: ['paymentMethod'],
+      where: { paymentStatus: 'PAID', paidAt: { gte: start, lt: end } },
+      _sum: { totalAmount: true },
+      _count: true,
+    }),
+    prisma.orderItem.groupBy({
+      by: ['menuItemId'],
+      where: { order: { paymentStatus: { not: 'VOID' }, createdAt: { gte: start, lt: end } }, menuItem: { category: 'SIGNATURE_PIZZA' } },
+      _sum: { quantity: true, lineTotal: true },
+      orderBy: { _sum: { quantity: 'desc' } },
+      take: 5,
+    }),
+    prisma.ingredient.findMany({
+      where: { isActive: true },
+      include: { batches: { where: { status: 'ACTIVE', remainingQuantity: { gt: 0 } }, orderBy: { expiresAt: 'asc' } } },
+    }),
+    prisma.shift.findMany({ where: { shiftDate: todayDate }, include: { attendanceLog: true } }),
+    prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 12, include: { actor: { select: { displayName: true } } } }),
+  ]);
+
+  // --- top pizzas
+  const menuNames = await prisma.menuItem.findMany({ where: { id: { in: topRows.map((r) => r.menuItemId) } }, select: { id: true, name: true } });
+  const nameOf = new Map(menuNames.map((m) => [m.id, m.name]));
+  const topPizzas = topRows.map((r) => ({
+    name: nameOf.get(r.menuItemId) ?? 'Unknown',
+    quantity: r._sum.quantity ?? 0,
+    revenue: r._sum.lineTotal?.toNumber() ?? 0,
+  }));
+
+  // --- payment mix (always all three methods, so the chart's series never change)
+  const mixByMethod = Object.fromEntries(mix.map((m) => [m.paymentMethod, { amount: m._sum.totalAmount?.toNumber() ?? 0, orders: m._count }]));
+  const paymentMix = (['PROMPTPAY', 'CARD', 'CASH'] as const).map((method) => ({
+    method,
+    amount: mixByMethod[method]?.amount ?? 0,
+    orders: mixByMethod[method]?.orders ?? 0,
+  }));
+
+  // --- inventory alerts: low stock (on hand < threshold) and expiring (within the ingredient's alert window)
+  const alerts: Array<{ ingredient: string; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }> = [];
+  for (const ing of ingredients) {
+    const onHand = ing.batches.reduce((s, b) => s + b.remainingQuantity.toNumber(), 0);
+    const threshold = ing.minStockThreshold.toNumber();
+    const soonest = ing.batches[0];
+    const daysLeft = soonest ? bangkokDaysUntil(soonest.expiresAt, now) : null;
+    if (daysLeft !== null && daysLeft <= ing.alertBeforeExpiryDays) {
+      alerts.push({ ingredient: ing.name, unit: ing.unit, onHand, threshold, kind: 'EXPIRING', daysLeft });
+    }
+    if (onHand < threshold) {
+      alerts.push({ ingredient: ing.name, unit: ing.unit, onHand, threshold, kind: 'LOW_STOCK', daysLeft });
+    }
+  }
+  alerts.sort((a, b) => (a.kind === b.kind ? a.ingredient.localeCompare(b.ingredient) : a.kind === 'EXPIRING' ? -1 : 1));
+
+  // --- staff on shift
+  const staff = {
+    scheduled: shifts.length,
+    clockedIn: shifts.filter((s) => s.attendanceLog).length,
+    verified: shifts.filter((s) => s.attendanceLog?.status === 'VERIFIED').length,
+    pending: shifts.filter((s) => s.attendanceLog?.status === 'PENDING').length,
+  };
+
+  // --- audit feed: resolve who/what each entry is about
+  const attendanceIds = audit.filter((a) => a.entityType === 'AttendanceLog').map((a) => a.entityId);
+  const attendance = await prisma.attendanceLog.findMany({
+    where: { id: { in: attendanceIds } },
+    include: { staff: { select: { displayName: true } }, shift: { select: { isHeadShift: true, duty: true } } },
+  });
+  const attById = new Map(attendance.map((a) => [a.id, a]));
+
+  const feed = audit.map((a) => {
+    const meta = (a.metadata ?? {}) as Record<string, unknown>;
+    const att = attById.get(a.entityId);
+    let title = a.entityType;
+    let detail = a.reason ?? '';
+    if (a.action === 'SHIFT_VERIFY' || a.action === 'SHIFT_REJECT') {
+      title = att?.staff.displayName ?? 'Staff';
+      detail = `${a.action === 'SHIFT_VERIFY' ? 'Clock-in verified' : 'Clock-in rejected'} by ${a.actor.displayName}${att ? ` · ${hhmm.format(att.clockInAt)} BKK` : ''}`;
+    } else if (a.action === 'VOID_ORDER') {
+      title = `Order #${String(meta.orderNumber ?? '')} (${String(meta.totalAmount ?? '')} THB)`;
+      detail = `Voided by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+    } else if (a.action === 'MANUAL_STOCK_ADJUST') {
+      title = `${String(meta.ingredient ?? 'Stock')} (${Number(meta.delta) > 0 ? '+' : ''}${String(meta.delta ?? '')} ${String(meta.unit ?? '')})`;
+      detail = `Adjusted by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+    } else if (a.action === 'MENU_UPDATE' || a.action === 'RECIPE_UPDATE') {
+      title = a.action === 'MENU_UPDATE' ? 'Menu updated' : 'Recipe / ingredient updated';
+      detail = `${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+    }
+    return { id: a.id, action: a.action, title, detail, createdAt: a.createdAt };
+  });
+
+  const lastWeekday = WEEKDAY.format(lastWeek.start);
+  res.json({
+    generatedAt: now,
+    kpis: {
+      salesToday: sales.total,
+      paidOrders: sales.count,
+      totalOrders: ordersToday,
+      avgTicket: sales.count ? Math.round(sales.total / sales.count) : 0,
+      vsLastWeekPct: lastWeekSales.total > 0 ? Math.round(((sales.total - lastWeekSales.total) / lastWeekSales.total) * 1000) / 10 : null,
+      vsLastWeekLabel: `vs last ${lastWeekday}`,
+      alertCount: alerts.length,
+      expiringCount: alerts.filter((a) => a.kind === 'EXPIRING').length,
+      lowStockCount: alerts.filter((a) => a.kind === 'LOW_STOCK').length,
+    },
+    staff,
+    paymentMix,
+    topPizzas,
+    alerts,
+    feed,
+  });
+});
+
+// GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day
+dashboardRouter.get('/daily.csv', async (req, res) => {
+  const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(bangkokDateString()) }).parse(req.query);
+  const { start, end } = bangkokDayRange(new Date(`${date}T12:00:00+07:00`));
+  const orders = await prisma.order.findMany({
+    where: { createdAt: { gte: start, lt: end } },
+    include: { items: true, cashier: { select: { displayName: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  const rows = orders.map((o) => [
+    o.orderNumber,
+    hhmm.format(o.createdAt),
+    o.cashier.displayName,
+    o.items.map((i) => `${i.quantity}x ${i.menuNameSnapshot}`).join('; '),
+    o.paymentMethod,
+    o.paymentStatus,
+    o.orderStatus,
+    o.totalAmount.toFixed(2),
+    o.voidReason ?? '',
+  ]);
+  res
+    .set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="daily_${date}.csv"` })
+    .send(toCsv(['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason'], rows));
+});
