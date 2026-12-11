@@ -4,13 +4,35 @@
 
 ## 0. Current Project Status (Handoff State)
 
-* **Database (DONE):** PostgreSQL on Railway (**Southeast Asia / Singapore**) is live and connected via `server/.env`.
-* **Prisma v6 (DONE & LOCKED):** `prisma@6` and `@prisma/client@6` are installed in `server/`. All 11 tables in `server/prisma/schema.prisma` are migrated and seeded (`6` users, `9` menu items, BOM recipes, starter FIFO batches, and today's shifts verified).
+*Last updated: 2026-12-12.*
+
+* **Phases 1–3 are BUILT and DEPLOYED (demo-grade).** GitHub repo: `SecludedSoul/Cowabanga_Service_Demo` (branch `main`). Railway auto-deploys on every push to `main` (Git Deploy). Railway project = 1 web service (Express serves `client/dist`) + 1 **new, separate** Postgres (not the original demo DB). The production DB has been migrated (pre-deploy) and seeded (`6` users, `9` menus, `21` shifts, 0 orders). Deploy settings and the checklist are in `DEPLOY.md`.
+* **Prisma v6 (DONE & LOCKED):** `prisma@6.19.3` (now in `server/` **dependencies**, so the pre-deploy migrate works in production) and `@prisma/client@6`. 11 tables, one migration (`20261211204318_init`).
 * **CRITICAL CONSTRAINTS FOR AGENT:**
-  * **DO NOT** upgrade `prisma` or `@prisma/client` to v7.
+  * **DO NOT** upgrade `prisma` or `@prisma/client` to v7. (`npm audit` reports 4 high advisories in Prisma's CLI chain; the only fix is v7. Accepted for the demo.)
   * **DO NOT** create `prisma.config.ts` (keep env loading via `.env` and seed via `package.json`).
   * **DO NOT** alter `server/prisma/schema.prisma` unless explicitly requested by the user.
-* **Next Immediate Milestone (TODO):** Scaffold Express API in `server/src/` and Vue 3 app in `client/` starting with **Phase 1**.
+  * **DO NOT** deploy, push, or write to a production database without the user's explicit go-ahead. Never print or commit secrets (`.gitignore` blocks `.env`, `.env.*`, `*.pem`, `*.key`; `.env.example` is the only env file in git).
+* **Demo DB caveat:** `server/.env` on the developer's machine currently points at the **production** Railway Postgres, so `npm run dev` writes to the same DB as the live site. Orders can only be voided, never deleted (by design).
+* **Seeded accounts:** `owner`, `manager`, `admin`, `cashier1` — password `cowabunga123`, PIN `1234` (change before sharing the link publicly). Staff use LIFF Mock (`U_DEMO_HEADSHIFT_001` Beam S. = HeadShift, `U_DEMO_LINECOOK_002` Top P. = Line Cook).
+* **Production env (Railway Variables on the web service):** `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET` (32+ chars; server refuses to start otherwise), `NODE_ENV=production`, `APP_URL`, `LIFF_MOCK`, `VITE_LIFF_MOCK` (both `true` = demo Mock; **`VITE_LIFF_MOCK` is read at build time**, redeploy after changing). Railway Build `npm run build`, Pre-deploy `npm run migrate:deploy` (= `cd server && npx prisma migrate deploy`; do NOT use bare `npx prisma` at repo root, it would fetch v7), Start `npm run start`, Healthcheck `/api/health`.
+* **Seeding a fresh DB:** `cd server`, set `$env:DATABASE_URL` to the target DB's **public** URL (internal Railway URL is unreachable locally), then `npx prisma db seed` (idempotent; also repairs/fills the current week's shifts).
+* **Next Immediate Milestone (TODO):** User acceptance of the live demo. Known leftovers are listed below.
+
+### Implementation notes worth knowing
+* **Dev:** run `npm run dev` from the **repo root** (starts API :3000 + Vite :5173). Running Vite alone gives `ECONNREFUSED 127.0.0.1:3000` (502). The Vite proxy targets `127.0.0.1` on purpose (`localhost` resolves to IPv6 and fails).
+* **Order flow decisions:** Pay Later orders can be handed over (`READY → COMPLETED`) **before payment**; `COMPLETED + UNPAID` orders stay in the POS "Active orders" drawer until "Mark paid" (hidden from the kitchen view). Stock shortfall never blocks an order: FIFO deducts what exists and the API returns `stockWarnings`. Void does not restore stock. Dashboard sales are counted by `paidAt` (Bangkok day), excluding VOID.
+* **Shift storage:** `shifts.shift_date` = Bangkok calendar date stored as UTC midnight; start/end are real UTC instants. HeadShift is always queried from `shifts` (`verifyHeadShift`), never stored on the user.
+* **Design source:** `docs/designs/` folders are named `01-pos-cashier`, `02-owner-dashboard`, `03-liff-kitchen`, `04-liff-clockin`, `05-liff-stock`, `06-staff-schedule`, `07-admin-master` (differs from the table in section 3). `docs/URS.md` is empty. Stitch HTML uses `#FFD100`/`#252121`; the app uses the mandated `#FFD000`/`#181818` with Stitch token names kept in `client/src/style.css`.
+* **Chart palette:** brand teal/olive fail the dataviz validator on dark cards, so `PaymentMixChart.vue` uses `#FFD000`, `#2BB3B3`, `#B59A3E` with direct labels + table.
+* **Windows tooling:** very long single shell commands are rejected; write scripts to files. Package scripts at the root use `npm --prefix`.
+
+### Known limitations / TODO (not blockers for the demo)
+* Not tested with real LINE LIFF or on a physical iPad/phone (Mock + desktop browser only). No automated tests.
+* Menu photos are missing (cards show the styled fallback); set `imageUrl` in `/admin` after adding files to `client/public/images/menu/`. Logo PNG has a dark box (needs a transparent version).
+* Clock-in time window is not enforced; the HeadShift Reject button has no reason field (API accepts `note`); a manager cannot override HeadShift approvals (by design).
+* `LIFF_MOCK=true` on the live site lets anyone sign in as demo staff; set both mock flags to `false` and configure LINE credentials before real use.
+* Stale `server/generated/prisma` folder may exist locally (git-ignored, unused).
 
 ## 1. Project Overview & Tech Stack
 
@@ -120,9 +142,9 @@ Express serves the built Vue app (`client/dist`) in production on the same HTTPS
 
 ## 7. Phased Implementation Plan
 
-* [ ] **Phase 1 (START HERE):** Express core (`health`, `auth`, `RBAC`, `menus`, `orders` + FIFO deduction + `VOID` + SSE) + Vue 3 scaffold + Login + `/pos` + `/liff/orders` (with Mock LIFF switcher & menu image fallback).
-* [ ] **Phase 2:** Shift/Attendance APIs (Dynamic HeadShift check) + Stock In/Waste APIs + `/schedule` + `/liff/clock-in` + `/liff/stock`.
-* [ ] **Phase 3:** Admin Master & BOM APIs + Owner Dashboard analytics APIs + `/admin` + `/dashboard` + Railway production build (`client/dist` served by Express).
+* [x] **Phase 1 (DONE):** Express core (`health`, `auth`, `RBAC`, `menus`, `orders` + FIFO deduction + `VOID` + SSE) + Vue 3 scaffold + Login + `/pos` + `/liff/orders` (with Mock LIFF switcher & menu image fallback).
+* [x] **Phase 2 (DONE):** Shift/Attendance APIs (Dynamic HeadShift check) + Stock In/Waste APIs + `/schedule` + `/liff/clock-in` + `/liff/stock`.
+* [x] **Phase 3 (DONE, deployed to Railway):** Admin Master & BOM APIs + Owner Dashboard analytics APIs + `/admin` + `/dashboard` + Railway production build (`client/dist` served by Express).
 
 ## 8. Required Environment Variables
 
