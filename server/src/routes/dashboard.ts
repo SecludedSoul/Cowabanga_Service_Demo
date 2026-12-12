@@ -39,12 +39,9 @@ dashboardRouter.get('/summary', async (_req, res) => {
       _sum: { totalAmount: true },
       _count: true,
     }),
-    prisma.orderItem.groupBy({
-      by: ['menuItemId'],
+    prisma.orderItem.findMany({
       where: { order: { paymentStatus: { not: 'VOID' }, createdAt: { gte: start, lt: end } }, menuItem: { category: 'SIGNATURE_PIZZA' } },
-      _sum: { quantity: true, lineTotal: true },
-      orderBy: { _sum: { quantity: 'desc' } },
-      take: 5,
+      select: { menuItemId: true, size: true, halfAMenuItemId: true, halfBMenuItemId: true, quantity: true, lineTotal: true },
     }),
     prisma.ingredient.findMany({
       where: { isActive: true },
@@ -54,18 +51,34 @@ dashboardRouter.get('/summary', async (_req, res) => {
     prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 12, include: { actor: { select: { displayName: true } } } }),
   ]);
 
-  // --- top pizzas
-  const menuNames = await prisma.menuItem.findMany({ where: { id: { in: topRows.map((r) => r.menuItemId) } }, select: { id: true, name: true } });
+  // --- top pizzas: per flavour. A Half & Half line counts half a pizza (and half its revenue) to each of its two flavours.
+  const tally = new Map<string, { quantity: number; revenue: number }>();
+  const credit = (menuItemId: string, quantity: number, revenue: number) => {
+    const t = tally.get(menuItemId) ?? { quantity: 0, revenue: 0 };
+    t.quantity += quantity;
+    t.revenue += revenue;
+    tally.set(menuItemId, t);
+  };
+  // A slice is a fraction of a pie, so count it by its portion factor (default 1/8) to keep "pies sold" honest.
+  const sliceFactors = await prisma.menuItemSize.findMany({ where: { size: 'SLICE' }, select: { menuItemId: true, portionFactor: true } });
+  const sliceOf = new Map(sliceFactors.map((s) => [s.menuItemId, s.portionFactor.toNumber()]));
+  for (const r of topRows) {
+    const revenue = r.lineTotal.toNumber();
+    if (r.halfAMenuItemId && r.halfBMenuItemId) {
+      credit(r.halfAMenuItemId, r.quantity / 2, revenue / 2);
+      credit(r.halfBMenuItemId, r.quantity / 2, revenue / 2);
+    } else {
+      credit(r.menuItemId, r.size === 'SLICE' ? r.quantity * (sliceOf.get(r.menuItemId) ?? 0.125) : r.quantity, revenue);
+    }
+  }
+  const topIds = [...tally.entries()].sort(([, a], [, b]) => b.quantity - a.quantity).slice(0, 5);
+  const menuNames = await prisma.menuItem.findMany({ where: { id: { in: topIds.map(([id]) => id) } }, select: { id: true, name: true } });
   const nameOf = new Map(menuNames.map((m) => [m.id, m.name]));
-  const topPizzas = topRows.map((r) => ({
-    name: nameOf.get(r.menuItemId) ?? 'Unknown',
-    quantity: r._sum.quantity ?? 0,
-    revenue: r._sum.lineTotal?.toNumber() ?? 0,
-  }));
+  const topPizzas = topIds.map(([id, t]) => ({ name: nameOf.get(id) ?? 'Unknown', quantity: Math.round(t.quantity * 100) / 100, revenue: Math.round(t.revenue * 100) / 100 }));
 
-  // --- payment mix (always all three methods, so the chart's series never change)
+  // --- payment mix (always all four methods, so the chart's series never change)
   const mixByMethod = Object.fromEntries(mix.map((m) => [m.paymentMethod, { amount: m._sum.totalAmount?.toNumber() ?? 0, orders: m._count }]));
-  const paymentMix = (['PROMPTPAY', 'CARD', 'CASH'] as const).map((method) => ({
+  const paymentMix = (['PROMPTPAY', 'CARD', 'CASH', 'DELIVERY'] as const).map((method) => ({
     method,
     amount: mixByMethod[method]?.amount ?? 0,
     orders: mixByMethod[method]?.orders ?? 0,

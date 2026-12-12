@@ -12,7 +12,10 @@ const form = reactive({
   price: props.menu?.price ?? 0,
   description: props.menu?.description ?? '',
   imageUrl: props.menu?.imageUrl ?? '',
+  isHalfHalf: props.menu?.isHalfHalf ?? false,
 });
+// Once sizes are ticked in the recipe panel they set the prices; this field is then only a reference.
+const hasSizes = props.menu?.sizes.some((s) => s.isActive) ?? false;
 const error = ref('');
 const busy = ref(false);
 
@@ -25,6 +28,7 @@ async function save() {
     price: Number(form.price),
     description: form.description.trim() || null,
     imageUrl: form.imageUrl.trim() || null,
+    isHalfHalf: form.category === 'SIGNATURE_PIZZA' && form.isHalfHalf,
   };
   try {
     const res = props.menu
@@ -43,7 +47,7 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md">
     <div class="absolute inset-0 bg-black/70" @click="emit('close')"></div>
-    <form role="dialog" aria-modal="true" class="relative w-full max-w-md p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md" @submit.prevent="save">
+    <form role="dialog" aria-modal="true" class="relative w-full max-w-md max-h-[92vh] overflow-y-auto p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md" @submit.prevent="save">
       <div class="flex flex-col">
         <span class="font-label text-label-sm text-brand-yellow uppercase">{{ menu ? 'Edit menu item' : 'Add menu item' }}</span>
         <h2 class="font-headline text-headline-md uppercase">{{ menu?.name ?? 'New menu item' }}</h2>
@@ -53,8 +57,10 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
         <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Category</span>
           <select v-model="form.category" :class="field"><option value="SIGNATURE_PIZZA">Signature pizza</option><option value="DRINK">Drink</option><option value="ADD_ON">Add-on</option></select>
         </label>
-        <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Price (THB)</span><input v-model.number="form.price" type="number" min="0" step="1" required :class="[field, 'tabular-nums']" /></label>
+        <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Price (THB)</span><input v-model.number="form.price" type="number" min="0" step="1" required :disabled="hasSizes" :title="hasSizes ? 'Prices are set per size' : ''" :class="[field, 'tabular-nums', hasSizes ? 'opacity-50' : '']" /></label>
       </div>
+      <p v-if="hasSizes" class="-mt-gutter-sm font-body text-body-sm text-dark-on-surface-variant">This item is sold in sizes: set each price in the Sizes &amp; prices panel.</p>
+      <label v-if="form.category === 'SIGNATURE_PIZZA'" class="flex items-start gap-gutter-sm min-h-[44px]"><input v-model="form.isHalfHalf" type="checkbox" class="mt-1 w-5 h-5 accent-[#FFD000]" /><span class="flex flex-col"><span class="font-label text-label-md">Half &amp; Half pizza</span><span class="font-body text-body-sm text-dark-on-surface-variant">The cashier picks two flavours for this item. It has no recipe of its own.</span></span></label>
       <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Description</span><input v-model="form.description" maxlength="200" :class="field" /></label>
       <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Image URL (optional)</span><input v-model="form.imageUrl" placeholder="/images/menu/margherita.jpg" :class="field" /></label>
       <p v-if="error" role="alert" class="text-danger font-label text-label-md">{{ error }}</p>

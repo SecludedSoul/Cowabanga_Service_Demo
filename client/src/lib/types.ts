@@ -2,7 +2,13 @@ export type UserRole = 'OWNER' | 'MANAGER' | 'ADMIN' | 'CASHIER' | 'STAFF';
 export type MenuCategory = 'SIGNATURE_PIZZA' | 'DRINK' | 'ADD_ON';
 export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED';
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'VOID';
-export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD';
+export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD' | 'DELIVERY';
+export type PizzaSize = 'SMALL' | 'MEDIUM' | 'SLICE';
+
+export const PIZZA_SIZES: PizzaSize[] = ['SMALL', 'MEDIUM', 'SLICE'];
+export const SIZE_LABEL: Record<PizzaSize, string> = { SMALL: 'Small tray', MEDIUM: 'Medium tray', SLICE: 'Slice' };
+/** A Half & Half is two flavours on one tray, so no Slice. */
+export const HALF_HALF_SIZES: PizzaSize[] = ['SMALL', 'MEDIUM'];
 
 export interface SessionUser {
   id: string;
@@ -18,12 +24,16 @@ export interface MenuItem {
   description: string | null;
   price: number;
   imageUrl: string | null;
+  isHalfHalf: boolean;
+  /** Empty = sold at `price`. Otherwise the cashier picks a size and the price comes from here. */
+  sizes: Array<{ size: PizzaSize; price: number }>;
 }
 
 export interface OrderItem {
   id: string;
   menuItemId: string;
   name: string;
+  size: PizzaSize | null;
   unitPrice: number;
   quantity: number;
   lineTotal: number;
@@ -110,6 +120,14 @@ export interface AdminRecipeLine {
   quantityRequired: number;
 }
 
+export interface AdminSize {
+  size: PizzaSize;
+  price: number;
+  /** Fraction of the recipe used per unit: Medium 1, Small e.g. 0.6, Slice e.g. 0.125. */
+  portionFactor: number;
+  isActive: boolean;
+}
+
 export interface AdminMenu {
   id: string;
   name: string;
@@ -118,6 +136,8 @@ export interface AdminMenu {
   price: number;
   imageUrl: string | null;
   isActive: boolean;
+  isHalfHalf: boolean;
+  sizes: AdminSize[];
   recipe: AdminRecipeLine[];
 }
 

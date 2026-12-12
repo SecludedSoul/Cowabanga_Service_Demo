@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { api, ApiError } from '@/lib/api';
 import { formatTHB } from '@/lib/format';
-import type { AdminIngredient, AdminMenu, AdminRecipeLine } from '@/lib/types';
+import { HALF_HALF_SIZES, PIZZA_SIZES, SIZE_LABEL } from '@/lib/types';
+import type { AdminIngredient, AdminMenu, AdminRecipeLine, PizzaSize } from '@/lib/types';
 import MenuModal from './MenuModal.vue';
 
 const menus = ref<AdminMenu[]>([]);
@@ -59,6 +60,74 @@ async function toggleActive(m: AdminMenu) {
   }
 }
 
+const deleting = ref<string | null>(null);
+async function removeMenu(m: AdminMenu) {
+  if (!window.confirm(`Delete "${m.name}" and its recipe?\n\nThis cannot be undone. Items that have been ordered before cannot be deleted; turn off Active for those.`)) return;
+  deleting.value = m.id;
+  try {
+    await api(`/admin/menus/${m.id}`, { method: 'DELETE' });
+    menus.value = menus.value.filter((x) => x.id !== m.id);
+    if (selectedId.value === m.id) selectedId.value = menus.value[0]?.id ?? '';
+    say(true, `"${m.name}" deleted`);
+  } catch (e) {
+    say(false, msg(e));
+  } finally {
+    deleting.value = null;
+  }
+}
+
+// ---- sizes & prices (Small tray / Medium tray / Slice; Half & Half is trays only) ----
+interface SizeDraft { enabled: boolean; price: number; portionFactor: number }
+type SizeDrafts = Record<PizzaSize, SizeDraft>;
+const DEFAULT_PORTION: Record<PizzaSize, number> = { SMALL: 0.6, MEDIUM: 1, SLICE: 0.125 };
+const SHORT: Record<PizzaSize, string> = { SMALL: 'S', MEDIUM: 'M', SLICE: 'Slice' };
+// Suggested starting prices when a size is first switched on: ~70% for Small, ~30% for Slice (rounded to 10).
+const suggest = (size: PizzaSize, base: number) =>
+  size === 'MEDIUM' ? base : Math.round((base * (size === 'SMALL' ? 0.7 : 0.3)) / 10) * 10;
+
+function toSizeDrafts(m: AdminMenu | null): SizeDrafts {
+  const out = {} as SizeDrafts;
+  for (const size of PIZZA_SIZES) {
+    const row = m?.sizes.find((s) => s.size === size);
+    out[size] = { enabled: row?.isActive ?? false, price: row?.price ?? suggest(size, m?.price ?? 0), portionFactor: row?.portionFactor ?? DEFAULT_PORTION[size] };
+  }
+  return out;
+}
+const sizeDraft = ref<SizeDrafts>(toSizeDrafts(null));
+const sizeSaving = ref(false);
+watch(selected, (m) => (sizeDraft.value = toSizeDrafts(m)), { immediate: true });
+
+const allowedSizes = computed(() => (selected.value?.isHalfHalf ? HALF_HALF_SIZES : PIZZA_SIZES));
+const sizesDirty = computed(
+  () => JSON.stringify(PIZZA_SIZES.map((z) => [sizeDraft.value[z].enabled, Number(sizeDraft.value[z].price), Number(sizeDraft.value[z].portionFactor)])) !==
+    JSON.stringify(PIZZA_SIZES.map((z) => { const d = toSizeDrafts(selected.value)[z]; return [d.enabled, d.price, d.portionFactor]; })),
+);
+
+async function saveSizes() {
+  const m = selected.value;
+  if (!m) return;
+  const rows = allowedSizes.value
+    // Keep disabled rows that already exist so their price/portion survive switching a size off and on again.
+    .filter((z) => sizeDraft.value[z].enabled || m.sizes.some((s) => s.size === z))
+    .map((z) => ({ size: z, price: Number(sizeDraft.value[z].price), portionFactor: Number(sizeDraft.value[z].portionFactor), isActive: sizeDraft.value[z].enabled }));
+  if (rows.some((r) => !Number.isFinite(r.price) || r.price < 0)) return say(false, 'Every price must be 0 or more');
+  if (rows.some((r) => !(r.portionFactor > 0))) return say(false, 'Every portion must be greater than 0');
+  sizeSaving.value = true;
+  try {
+    replace((await api<{ menu: AdminMenu }>(`/admin/menus/${m.id}/sizes`, { method: 'PUT', body: { sizes: rows } })).menu);
+    say(true, 'Sizes saved. They apply to new orders.');
+  } catch (e) {
+    say(false, msg(e));
+  } finally {
+    sizeSaving.value = false;
+  }
+}
+
+const priceText = (m: AdminMenu) => {
+  const active = m.sizes.filter((s) => s.isActive);
+  return active.length ? active.map((s) => `${SHORT[s.size]} ${s.price}`).join(' · ') : formatTHB(m.price);
+};
+
 function addIngredient() {
   const ing = ingredients.value.find((i) => i.id === addId.value);
   if (!ing) return;
@@ -88,7 +157,9 @@ function onModalSaved(menu: AdminMenu) {
 }
 
 const summary = (m: AdminMenu) =>
-  m.recipe.length ? m.recipe.map((r) => `${r.ingredientName} ${r.quantityRequired}${r.unit}`).join(', ') : 'No recipe: stock will not be deducted';
+  m.isHalfHalf
+    ? 'Uses the recipes of the two flavours picked (half each)'
+    : m.recipe.length ? m.recipe.map((r) => `${r.ingredientName} ${r.quantityRequired}${r.unit}`).join(', ') : 'No recipe: stock will not be deducted';
 const pizzaCount = computed(() => menus.value.filter((m) => m.category === 'SIGNATURE_PIZZA').length);
 const catLabel = { SIGNATURE_PIZZA: 'Pizza', DRINK: 'Drink', ADD_ON: 'Add-on' } as const;
 
@@ -103,21 +174,26 @@ onMounted(load);
         <span class="font-label text-label-sm text-dark-on-surface-variant">{{ pizzaCount }} signature pizzas</span>
       </div>
       <table class="w-full text-left">
-        <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th></tr></thead>
+        <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
         <tbody>
           <tr v-for="m in menus" :key="m.id" class="border-b border-dark-outline-variant cursor-pointer transition-colors" :class="m.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" tabindex="0" @click="selectedId = m.id" @keydown.enter="selectedId = m.id">
             <td class="py-gutter-sm pr-gutter-sm">
               <div class="flex items-center gap-gutter-sm">
                 <img v-if="m.imageUrl && !failedImg.has(m.id)" :src="m.imageUrl" alt="" class="w-10 h-10 rounded-full object-cover" @error="failedImg.add(m.id)" />
                 <span v-else class="w-10 h-10 rounded-full bg-dark-surface-container-high flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">{{ m.category === 'DRINK' ? 'local_drink' : m.category === 'ADD_ON' ? 'water_drop' : 'local_pizza' }}</span></span>
-                <div class="min-w-0"><div class="font-title text-title-md truncate" :class="m.id === selectedId ? 'text-brand-yellow' : ''">{{ m.name }}</div><div class="font-label text-label-sm text-dark-on-surface-variant">{{ catLabel[m.category] }}</div></div>
+                <div class="min-w-0"><div class="font-title text-title-md truncate" :class="m.id === selectedId ? 'text-brand-yellow' : ''">{{ m.name }}</div><div class="font-label text-label-sm text-dark-on-surface-variant">{{ catLabel[m.category] }}<template v-if="m.isHalfHalf"> · Half &amp; Half</template></div></div>
               </div>
             </td>
-            <td class="py-gutter-sm pr-gutter-sm font-title text-title-md tabular-nums">{{ formatTHB(m.price) }}</td>
+            <td class="py-gutter-sm pr-gutter-sm font-title text-title-md tabular-nums whitespace-nowrap">{{ priceText(m) }}</td>
             <td class="py-gutter-sm pr-gutter-sm font-body text-body-sm text-dark-on-surface-variant max-w-[260px]">{{ summary(m) }}</td>
             <td class="py-gutter-sm text-right">
               <button type="button" role="switch" :aria-checked="m.isActive" :aria-label="`${m.name} active`" class="relative w-12 h-7 rounded-full transition-colors" :class="m.isActive ? 'bg-brand-yellow' : 'bg-dark-surface-container-highest'" @click.stop="toggleActive(m)">
                 <span class="absolute top-1 w-5 h-5 rounded-full transition-all" :class="m.isActive ? 'left-6 bg-on-brand-yellow' : 'left-1 bg-dark-on-surface-variant'"></span>
+              </button>
+            </td>
+            <td class="py-gutter-sm pl-gutter-sm text-right">
+              <button type="button" :disabled="deleting === m.id" :aria-label="`Delete ${m.name}`" title="Delete" class="w-10 h-10 rounded-full inline-flex items-center justify-center text-dark-on-surface-variant hover:text-danger hover:bg-dark-surface-container-highest disabled:opacity-40" @click.stop="removeMenu(m)">
+                <span class="material-symbols-outlined" aria-hidden="true">delete</span>
               </button>
             </td>
           </tr>
@@ -125,17 +201,36 @@ onMounted(load);
       </table>
     </section>
 
-    <aside class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-gold-border flex flex-col gap-gutter-md sticky top-gutter-lg" aria-label="Edit recipe">
+    <aside class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-gold-border flex flex-col gap-gutter-md sticky top-gutter-lg max-h-[calc(100vh-48px)] overflow-y-auto" aria-label="Edit recipe">
       <template v-if="selected">
         <div class="flex items-start justify-between gap-gutter-sm">
           <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">BOM auto-deduction</span><h2 class="font-headline text-headline-md uppercase">Edit recipe</h2></div>
           <StatusBadge tone="yellow">Per 1 unit</StatusBadge>
         </div>
         <div class="flex items-center justify-between gap-gutter-sm">
-          <p class="font-body text-body-sm text-dark-on-surface-variant">Selected: <span class="text-dark-on-surface">{{ selected.name }}</span> · {{ formatTHB(selected.price) }}</p>
+          <p class="font-body text-body-sm text-dark-on-surface-variant">Selected: <span class="text-dark-on-surface">{{ selected.name }}</span> · {{ priceText(selected) }}</p>
           <button type="button" class="min-h-[36px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow font-label text-label-sm" @click="modal = { menu: selected }">Edit details</button>
         </div>
 
+        <div v-if="selected.category === 'SIGNATURE_PIZZA'" class="p-gutter-md rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm" aria-label="Sizes and prices">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span class="font-label text-label-sm text-brand-yellow uppercase">Sizes &amp; prices</span>
+            <span class="font-label text-label-sm text-dark-on-surface-variant">{{ selected.isHalfHalf ? 'Trays only' : 'Portion = share of recipe' }}</span>
+          </div>
+          <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-gutter-sm gap-y-gutter-xs">
+            <span></span><span class="font-label text-label-sm text-dark-on-surface-variant uppercase text-right w-24">Price</span><span class="font-label text-label-sm text-dark-on-surface-variant uppercase text-right w-20">Portion</span>
+            <template v-for="z in allowedSizes" :key="z">
+              <label class="flex items-center gap-gutter-sm min-h-[40px]"><input v-model="sizeDraft[z].enabled" type="checkbox" class="w-5 h-5 accent-[#FFD000]" :aria-label="`${SIZE_LABEL[z]} on sale`" /><span class="font-title text-title-md" :class="sizeDraft[z].enabled ? '' : 'text-dark-on-surface-variant'">{{ SIZE_LABEL[z] }}</span></label>
+              <input v-model.number="sizeDraft[z].price" type="number" min="0" step="1" :disabled="!sizeDraft[z].enabled" :aria-label="`${SIZE_LABEL[z]} price`" class="w-24 min-h-[40px] text-right px-gutter-sm rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none tabular-nums text-brand-yellow font-title disabled:opacity-40" />
+              <input v-model.number="sizeDraft[z].portionFactor" type="number" min="0" step="any" :disabled="!sizeDraft[z].enabled" :aria-label="`${SIZE_LABEL[z]} portion`" class="w-20 min-h-[40px] text-right px-gutter-sm rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none tabular-nums font-title disabled:opacity-40" />
+            </template>
+          </div>
+          <p class="font-body text-body-sm text-dark-on-surface-variant">{{ selected.isHalfHalf ? 'Priced like any other item (e.g. at or near your highest pizza). Each half deducts half of that pizza\'s recipe × its portion.' : 'Portion 1 = the recipe below as written; 0.6 uses 60% of it, 0.125 = one eighth. With no size ticked the pizza sells at its plain price.' }}</p>
+          <button type="button" :disabled="!sizesDirty || sizeSaving" class="min-h-[44px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-md disabled:opacity-40" @click="saveSizes">{{ sizeSaving ? 'Saving…' : sizesDirty ? 'Save sizes' : 'Sizes saved' }}</button>
+        </div>
+
+        <p v-if="selected.isHalfHalf" class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-body text-body-sm text-dark-on-surface-variant">Half &amp; Half has no recipe of its own. The cashier picks two pizzas and stock is deducted half-and-half from their recipes.</p>
+        <template v-else>
         <ul class="flex flex-col gap-gutter-sm">
           <li v-for="(r, i) in draft" :key="r.ingredientId" class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
             <div class="min-w-0"><div class="font-title text-title-md truncate">{{ r.ingredientName }}</div><div class="font-body text-body-sm text-dark-on-surface-variant">Shelf-life {{ r.shelfLifeDays }}d</div></div>
@@ -159,6 +254,7 @@ onMounted(load);
         <button type="button" :disabled="!dirty || saving" class="min-h-[52px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-40 flex items-center justify-center gap-gutter-xs" @click="saveRecipe">
           <span class="material-symbols-outlined" aria-hidden="true">save</span>{{ saving ? 'Saving…' : dirty ? 'Save changes' : 'No changes' }}
         </button>
+        </template>
         <p v-if="toast" role="status" class="p-gutter-sm rounded-lg text-center font-label text-label-md" :class="toast.ok ? 'bg-success text-on-success' : 'bg-danger text-on-danger'">{{ toast.text }}</p>
       </template>
       <p v-else class="text-dark-on-surface-variant">Select a menu item.</p>

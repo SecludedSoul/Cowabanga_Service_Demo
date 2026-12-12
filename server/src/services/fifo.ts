@@ -73,6 +73,9 @@ export async function drainIngredientFifo(
  * transaction client of the same `prisma.$transaction` that creates the order.
  *
  * Ingredient requirements = recipe_items (BOM) x quantity, summed per ingredient.
+ * `quantity` may be fractional (size portion factor, or half of a Half & Half tray). The total per
+ * ingredient is rounded to 2 decimals once, after summing, because stock columns are DECIMAL(10,2):
+ * rounding per line would drift (8 slices of 1/8 must cost exactly 1 dough ball).
  *
  * If stock records are short we still deduct what exists and report the gap in
  * the returned warnings instead of blocking the counter: the pizza is already
@@ -81,7 +84,7 @@ export async function drainIngredientFifo(
  */
 export async function deductStockFifo(
   tx: Prisma.TransactionClient,
-  params: { orderId: string; actorId: string; items: Array<{ menuItemId: string; quantity: number }> },
+  params: { orderId: string; actorId: string; items: Array<{ menuItemId: string; quantity: Prisma.Decimal.Value }> },
 ): Promise<StockWarning[]> {
   const { orderId, actorId, items } = params;
 
@@ -107,9 +110,11 @@ export async function deductStockFifo(
 
   // Deterministic lock order (by ingredient id) avoids deadlocks between concurrent orders.
   for (const [ingredientId, info] of [...needed.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const quantity = info.qty.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    if (quantity.lte(0)) continue;
     const shortBy = await drainIngredientFifo(tx, {
       ingredientId,
-      quantity: info.qty,
+      quantity,
       type: 'AUTO_DEDUCT',
       actorId,
       reason: 'Order auto-deduct (FIFO)',

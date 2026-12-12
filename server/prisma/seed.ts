@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, MenuCategory, ShiftDuty, StockTxType } from '@prisma/client';
+import { PrismaClient, UserRole, MenuCategory, PizzaSize, ShiftDuty, StockTxType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -124,6 +124,46 @@ async function main() {
     });
     menus[m.name] = saved.id;
   }
+
+  // 3b. Pizza sizes (ถาดเล็ก / ถาดกลาง / Slice) + Half & Half.
+  //     PLACEHOLDER prices/portions: MEDIUM = the menu price above, SMALL ~70%, SLICE ~30% (rounded to 10 THB).
+  //     portionFactor scales the recipe: MEDIUM 1 = recipe as written, SMALL 0.6, SLICE 0.125 (1/8 tray).
+  //     Half & Half is priced like any other item (set per size in /admin), here at the highest pizza price.
+  //     upsert with an empty update, so re-running the seed never overwrites prices edited in /admin.
+  const roundTo = (n: number, step: number) => Math.round(n / step) * step;
+  const PORTION: Record<PizzaSize, number> = { SMALL: 0.6, MEDIUM: 1, SLICE: 0.125 };
+  const sizeRows = (medium: number, sizes: PizzaSize[]) =>
+    sizes.map((size) => ({
+      size,
+      portionFactor: PORTION[size],
+      price: size === 'MEDIUM' ? medium : size === 'SMALL' ? roundTo(medium * 0.7, 10) : roundTo(medium * 0.3, 10),
+    }));
+  const upsertSizes = async (menuItemId: string, rows: ReturnType<typeof sizeRows>) => {
+    for (const r of rows) {
+      await prisma.menuItemSize.upsert({
+        where: { menuItemId_size: { menuItemId, size: r.size } },
+        update: {},
+        create: { menuItemId, ...r },
+      });
+    }
+  };
+  const pizzaMenus = menuData.filter((m) => m.category === MenuCategory.SIGNATURE_PIZZA);
+  for (const p of pizzaMenus) await upsertSizes(menus[p.name], sizeRows(p.price, ['SMALL', 'MEDIUM', 'SLICE']));
+
+  const topPrice = Math.max(...pizzaMenus.map((p) => p.price));
+  const halfHalf = await prisma.menuItem.upsert({
+    where: { name: 'Half & Half' },
+    update: {},
+    create: {
+      name: 'Half & Half',
+      category: MenuCategory.SIGNATURE_PIZZA,
+      price: topPrice,
+      description: 'Pick any two pizzas, one flavour on each half',
+      isHalfHalf: true,
+    },
+  });
+  menus['Half & Half'] = halfHalf.id;
+  await upsertSizes(halfHalf.id, sizeRows(topPrice, ['SMALL', 'MEDIUM']));
 
   // 4. Seed Recipe BOM (สูตรตัดสต็อกอัตโนมัติ)
   const recipeMappings: Array<[string, string, number]> = [

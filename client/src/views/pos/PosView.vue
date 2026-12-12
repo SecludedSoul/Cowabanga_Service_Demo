@@ -3,10 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
+import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
-import type { MenuCategory, Order, PaymentMethod } from '@/lib/types';
+import { HALF_HALF_SIZES } from '@/lib/types';
+import type { MenuCategory, MenuItem, Order, PaymentMethod } from '@/lib/types';
+import type { LineOptions } from '@/stores/cart';
 import { useAuthStore } from '@/stores/auth';
 import { useCartStore } from '@/stores/cart';
 import { useMenuStore } from '@/stores/menu';
@@ -33,6 +36,7 @@ const methods: Array<{ key: PaymentMethod; label: string }> = [
   { key: 'CASH', label: 'Cash' },
   { key: 'PROMPTPAY', label: 'PromptPay' },
   { key: 'CARD', label: 'Card' },
+  { key: 'DELIVERY', label: 'Delivery' },
 ];
 
 // --- clock (Asia/Bangkok) ---
@@ -47,6 +51,31 @@ function showToast(kind: 'success' | 'warning' | 'error', text: string, ms = 350
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (toast.value = null), ms);
 }
+// --- sizes / Half & Half options window ---
+const optionsFor = ref<MenuItem | null>(null);
+// Flavours that can go on a Half & Half: every sized signature pizza (not Half & Half itself).
+const halfHalfFlavours = computed(() => menu.items.filter((m) => m.category === 'SIGNATURE_PIZZA' && !m.isHalfHalf && m.sizes.length > 0));
+
+function pick(m: MenuItem) {
+  if (m.isHalfHalf) {
+    if (!m.sizes.some((s) => HALF_HALF_SIZES.includes(s.size)) || halfHalfFlavours.value.length < 2) {
+      showToast('error', 'Half & Half is not set up yet: add sizes in Admin and make sure at least two pizzas have sizes.', 6000);
+      return;
+    }
+    optionsFor.value = m;
+  } else if (m.sizes.length > 1) {
+    optionsFor.value = m;
+  } else if (m.sizes.length === 1) {
+    cart.add(m, { size: m.sizes[0].size, price: m.sizes[0].price });
+  } else {
+    cart.add(m);
+  }
+}
+function onOptions(o: LineOptions) {
+  if (optionsFor.value) cart.add(optionsFor.value, o);
+  optionsFor.value = null;
+}
+
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 
 async function sendToKitchen() {
@@ -158,14 +187,14 @@ onBeforeUnmount(() => {
 
         <p v-if="menu.loading && !menu.items.length" class="text-dark-on-surface-variant">Loading menu…</p>
         <div class="grid grid-cols-2 gap-gutter-md">
-          <MenuCard v-for="m in visibleMenu" :key="m.id" :menu="m" @add="cart.add" />
+          <MenuCard v-for="m in visibleMenu" :key="m.id" :menu="m" @add="pick" />
         </div>
       </section>
 
       <!-- Cart -->
       <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-lg md:sticky md:top-[73px] md:h-[calc(100vh-73px)]">
-        <div class="flex flex-col gap-gutter-md min-h-0">
-          <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant">
+        <div class="flex flex-col gap-gutter-md min-h-0 flex-1">
+          <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant shrink-0">
             <div class="flex flex-col">
               <span class="font-label text-label-sm text-brand-yellow uppercase">Current order</span>
               <h2 class="font-headline text-headline-md uppercase">New order</h2>
@@ -176,22 +205,23 @@ onBeforeUnmount(() => {
           </div>
 
           <p v-if="!cart.lines.length" class="text-dark-on-surface-variant font-body text-body-md">Tap a menu card to start an order.</p>
-          <div class="flex flex-col gap-gutter-sm overflow-y-auto">
+          <div class="flex flex-col gap-gutter-sm overflow-y-auto min-h-0 flex-1">
             <div
               v-for="l in cart.lines"
-              :key="l.menu.id"
+              :key="l.key"
               class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between gap-gutter-sm"
             >
               <div class="flex flex-col min-w-0">
-                <span class="font-label text-label-lg truncate">{{ l.menu.name }}</span>
-                <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.menu.price * l.quantity) }}</span>
+                <span class="font-label text-label-lg truncate">{{ l.label }}</span>
+                <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ l.detail }}</span>
+                <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
               </div>
               <div class="flex items-center gap-gutter-xs shrink-0">
-                <button type="button" aria-label="Decrease quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.menu.id, -1)">
+                <button type="button" aria-label="Decrease quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, -1)">
                   <span class="material-symbols-outlined" aria-hidden="true">remove</span>
                 </button>
                 <span class="w-6 text-center font-title text-title-md tabular-nums">{{ l.quantity }}</span>
-                <button type="button" aria-label="Increase quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.menu.id, 1)">
+                <button type="button" aria-label="Increase quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, 1)">
                   <span class="material-symbols-outlined" aria-hidden="true">add</span>
                 </button>
               </div>
@@ -199,7 +229,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="flex flex-col gap-gutter-md pt-gutter-md border-t border-dark-outline-variant">
+        <div class="flex flex-col gap-gutter-md pt-gutter-md border-t border-dark-outline-variant shrink-0">
           <div class="flex flex-col gap-gutter-xs">
             <div class="flex items-center justify-between">
               <span class="text-dark-on-surface-variant">Subtotal</span>
@@ -221,7 +251,7 @@ onBeforeUnmount(() => {
 
           <div class="flex flex-col gap-gutter-xs">
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment method</span>
-            <div class="grid grid-cols-3 gap-gutter-sm">
+            <div class="grid grid-cols-2 gap-gutter-sm">
               <button
                 v-for="m in methods"
                 :key="m.key"
@@ -258,6 +288,8 @@ onBeforeUnmount(() => {
       </aside>
     </main>
 
+    <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" @close="optionsFor = null" @confirm="onOptions" />
+
     <!-- Active orders drawer -->
     <div v-if="drawerOpen" class="fixed inset-0 z-40 flex justify-end">
       <div class="absolute inset-0 bg-black/60" @click="drawerOpen = false"></div>
@@ -291,7 +323,7 @@ onBeforeUnmount(() => {
             </div>
 
             <template v-if="o.paymentStatus === 'UNPAID'">
-              <div class="grid grid-cols-3 gap-gutter-xs">
+              <div class="grid grid-cols-4 gap-gutter-xs">
                 <button
                   v-for="m in methods"
                   :key="m.key"

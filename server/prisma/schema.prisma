@@ -43,6 +43,14 @@ enum PaymentMethod {
   CASH
   PROMPTPAY
   CARD
+  DELIVERY // delivery-platform orders, settled by the platform rather than at the counter
+}
+
+// Tray / slice sizes for pizzas that are sold in more than one size.
+enum PizzaSize {
+  SMALL
+  MEDIUM
+  SLICE
 }
 
 enum BatchStatus {
@@ -124,13 +132,35 @@ model MenuItem {
   price       Decimal      @db.Decimal(10, 2)
   imageUrl    String?      @map("image_url")
   isActive    Boolean      @default(true) @map("is_active")
+  // Half & Half is a normal priced menu item (price per size in menu_item_sizes) with no recipe of its own:
+  // the order line names the two flavours and stock is deducted 50/50 from their recipes.
+  isHalfHalf  Boolean      @default(false) @map("is_half_half")
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  recipeItems RecipeItem[]
-  orderItems  OrderItem[]
+  recipeItems     RecipeItem[]
+  sizes           MenuItemSize[]
+  orderItems      OrderItem[]
+  halfAOrderItems OrderItem[]    @relation("OrderItemHalfA")
+  halfBOrderItems OrderItem[]    @relation("OrderItemHalfB")
 
   @@map("menu_items")
+}
+
+/// One sellable size of a menu item. A menu item with no active rows here is sold at menu_items.price (drinks, add-ons).
+/// portionFactor scales the recipe (BOM): MEDIUM = 1 (the recipe as written), SMALL e.g. 0.6, SLICE e.g. 0.125.
+model MenuItemSize {
+  id            String    @id @default(uuid())
+  menuItemId    String    @map("menu_item_id")
+  size          PizzaSize
+  price         Decimal   @db.Decimal(10, 2)
+  portionFactor Decimal   @default(1) @map("portion_factor") @db.Decimal(6, 4)
+  isActive      Boolean   @default(true) @map("is_active")
+
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([menuItemId, size])
+  @@map("menu_item_sizes")
 }
 
 model Ingredient {
@@ -198,16 +228,22 @@ model Order {
 }
 
 model OrderItem {
-  id                String  @id @default(uuid())
-  orderId           String  @map("order_id")
-  menuItemId        String  @map("menu_item_id")
-  menuNameSnapshot  String  @map("menu_name_snapshot")
-  unitPriceSnapshot Decimal @map("unit_price_snapshot") @db.Decimal(10, 2)
+  id                String     @id @default(uuid())
+  orderId           String     @map("order_id")
+  menuItemId        String     @map("menu_item_id")
+  menuNameSnapshot  String     @map("menu_name_snapshot")
+  unitPriceSnapshot Decimal    @map("unit_price_snapshot") @db.Decimal(10, 2)
   quantity          Int
-  lineTotal         Decimal @map("line_total") @db.Decimal(10, 2)
+  lineTotal         Decimal    @map("line_total") @db.Decimal(10, 2)
+  // Size sold (null for items without sizes) and, for Half & Half lines, the two flavours.
+  size              PizzaSize?
+  halfAMenuItemId   String?    @map("half_a_menu_item_id")
+  halfBMenuItemId   String?    @map("half_b_menu_item_id")
 
-  order    Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  order    Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  menuItem MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  halfA    MenuItem? @relation("OrderItemHalfA", fields: [halfAMenuItemId], references: [id], onDelete: Restrict)
+  halfB    MenuItem? @relation("OrderItemHalfB", fields: [halfBMenuItemId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@map("order_items")

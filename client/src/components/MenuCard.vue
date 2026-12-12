@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { formatTHB } from '@/lib/format';
 import type { MenuItem } from '@/lib/types';
 
@@ -9,6 +9,14 @@ defineEmits<{ add: [menu: MenuItem] }>();
 // null imageUrl or a 404 both end up on the branded fallback — never a broken-image icon.
 const failed = ref(false);
 watch(() => props.menu.imageUrl, () => (failed.value = false));
+
+// Sized items show their cheapest size ("from 100฿"); the options window opens on tap.
+const priceText = computed(() => {
+  const prices = props.menu.sizes.map((s) => s.price);
+  if (!prices.length) return formatTHB(props.menu.price);
+  const min = Math.min(...prices);
+  return prices.length > 1 ? `from ${formatTHB(min)}` : formatTHB(min);
+});
 
 const fallbackIcon = (c: MenuItem['category']) =>
   c === 'DRINK' ? 'local_drink' : c === 'ADD_ON' ? 'water_drop' : 'local_pizza';
@@ -43,7 +51,7 @@ const fallbackIcon = (c: MenuItem['category']) =>
         <span class="font-title text-title-md text-dark-on-surface truncate">{{ menu.name }}</span>
         <span v-if="menu.description" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ menu.description }}</span>
       </div>
-      <span class="font-title text-title-lg text-brand-yellow tabular-nums shrink-0">{{ formatTHB(menu.price) }}</span>
+      <span class="font-title text-title-lg text-brand-yellow tabular-nums shrink-0">{{ priceText }}</span>
     </div>
   </button>
 </template>

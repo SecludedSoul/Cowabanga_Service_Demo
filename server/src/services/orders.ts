@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
-import type { Order, OrderItem, PaymentMethod, User } from '@prisma/client';
+import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
+import { SIZE_LABEL } from '../lib/sizes';
 import { deductStockFifo, type StockWarning } from './fifo';
 import { broadcast } from './sse';
 
@@ -38,6 +39,7 @@ export function toOrderDto(o: OrderWithRelations) {
       id: i.id,
       menuItemId: i.menuItemId,
       name: i.menuNameSnapshot,
+      size: i.size,
       unitPrice: i.unitPriceSnapshot.toNumber(),
       quantity: i.quantity,
       lineTotal: i.lineTotal.toNumber(),
@@ -69,10 +71,87 @@ async function nextOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
   return `${ORDER_NUMBER_PREFIX}${next}`;
 }
 
+export interface CreateOrderLineInput {
+  menuItemId: string;
+  quantity: number;
+  /** Required for menu items sold in sizes, rejected for the others. */
+  size?: PizzaSize;
+  /** Half & Half only: the two flavours (menu item ids). */
+  halves?: [string, string];
+}
+
 export interface CreateOrderInput {
-  items: Array<{ menuItemId: string; quantity: number }>;
+  items: CreateOrderLineInput[];
   paymentMethod: PaymentMethod;
   payNow: boolean;
+}
+
+type MenuWithSizes = Prisma.MenuItemGetPayload<{ include: { sizes: true } }>;
+
+interface PricedLine {
+  menu: MenuWithSizes;
+  size: PizzaSize | null;
+  /** Half & Half flavours, ordered by name so the same pair always gives the same line. */
+  halves: [MenuWithSizes, MenuWithSizes] | null;
+  unitPrice: Prisma.Decimal;
+  name: string;
+  /** Per ordered unit: which menu item's recipe to deduct, and what fraction of it. */
+  portions: Array<{ menuItemId: string; factor: Prisma.Decimal }>;
+}
+
+const HALF = new Prisma.Decimal(0.5);
+const activeSizeRow = (m: MenuWithSizes, size: PizzaSize) => m.sizes.find((s) => s.size === size && s.isActive);
+const isSized = (m: MenuWithSizes) => m.sizes.some((s) => s.isActive);
+
+/** Validate one requested line against the catalogue and price it from the database. */
+function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>): PricedLine {
+  const menu = byId.get(line.menuItemId);
+  if (!menu?.isActive) throw new HttpError(400, 'One or more menu items are unavailable');
+
+  if (menu.isHalfHalf) {
+    if (!line.size) throw new HttpError(400, `${menu.name}: choose a size`);
+    if (!line.halves) throw new HttpError(400, `${menu.name}: choose the two flavours`);
+    if (line.halves[0] === line.halves[1]) throw new HttpError(400, `${menu.name}: pick two different flavours (order a whole pizza instead)`);
+    const row = activeSizeRow(menu, line.size);
+    if (!row) throw new HttpError(400, `${menu.name} is not sold as ${SIZE_LABEL[line.size]}`);
+
+    const flavours = line.halves.map((id) => {
+      const f = byId.get(id);
+      if (!f?.isActive || f.isHalfHalf || f.category !== 'SIGNATURE_PIZZA') throw new HttpError(400, `${menu.name}: a chosen flavour is unavailable`);
+      const fRow = activeSizeRow(f, line.size!);
+      if (!fRow) throw new HttpError(400, `${menu.name}: ${f.name} is not sold as ${SIZE_LABEL[line.size!]}`);
+      return { menu: f, row: fRow };
+    });
+    flavours.sort((a, b) => a.menu.name.localeCompare(b.menu.name));
+    const [a, b] = flavours;
+    return {
+      menu,
+      size: line.size,
+      halves: [a.menu, b.menu],
+      unitPrice: row.price,
+      name: `${menu.name} (${SIZE_LABEL[line.size]}): ${a.menu.name} + ${b.menu.name}`,
+      portions: flavours.map((f) => ({ menuItemId: f.menu.id, factor: f.row.portionFactor.mul(HALF) })),
+    };
+  }
+
+  if (line.halves) throw new HttpError(400, `${menu.name} cannot be split into halves`);
+
+  if (isSized(menu)) {
+    if (!line.size) throw new HttpError(400, `${menu.name}: choose a size`);
+    const row = activeSizeRow(menu, line.size);
+    if (!row) throw new HttpError(400, `${menu.name} is not sold as ${SIZE_LABEL[line.size]}`);
+    return {
+      menu,
+      size: line.size,
+      halves: null,
+      unitPrice: row.price,
+      name: `${menu.name} (${SIZE_LABEL[line.size]})`,
+      portions: [{ menuItemId: menu.id, factor: row.portionFactor }],
+    };
+  }
+
+  if (line.size) throw new HttpError(400, `${menu.name} is not sold in sizes`);
+  return { menu, size: null, halves: null, unitPrice: menu.price, name: menu.name, portions: [{ menuItemId: menu.id, factor: new Prisma.Decimal(1) }] };
 }
 
 /**
@@ -80,22 +159,27 @@ export interface CreateOrderInput {
  * persist it, and FIFO-deduct stock — all in one transaction.
  */
 export async function createOrder(input: CreateOrderInput, cashierId: string) {
-  // Merge duplicate lines so the snapshot rows stay one-per-menu-item.
-  const merged = new Map<string, number>();
+  // Merge identical lines (same item, size and flavour pair) so snapshot rows stay one-per-distinct-line.
+  const merged = new Map<string, CreateOrderLineInput>();
   for (const line of input.items) {
-    merged.set(line.menuItemId, (merged.get(line.menuItemId) ?? 0) + line.quantity);
+    const halves = line.halves ? ([...line.halves].sort() as [string, string]) : undefined;
+    const key = `${line.menuItemId}|${line.size ?? ''}|${halves?.join(',') ?? ''}`;
+    const existing = merged.get(key);
+    if (existing) existing.quantity += line.quantity;
+    else merged.set(key, { ...line, halves });
   }
 
-  const menuItems = await prisma.menuItem.findMany({
-    where: { id: { in: [...merged.keys()] }, isActive: true },
-  });
-  if (menuItems.length !== merged.size) {
-    throw new HttpError(400, 'One or more menu items are unavailable');
+  const ids = new Set<string>();
+  for (const l of merged.values()) {
+    ids.add(l.menuItemId);
+    l.halves?.forEach((id) => ids.add(id));
   }
+  const menuRows = await prisma.menuItem.findMany({ where: { id: { in: [...ids] } }, include: { sizes: true } });
+  const byId = new Map(menuRows.map((m) => [m.id, m]));
 
-  const lines = menuItems.map((m) => {
-    const quantity = merged.get(m.id)!;
-    return { menu: m, quantity, lineTotal: m.price.mul(quantity) };
+  const lines = [...merged.values()].map((l) => {
+    const priced = priceLine(l, byId);
+    return { ...priced, quantity: l.quantity, lineTotal: priced.unitPrice.mul(l.quantity) };
   });
   const subtotal = lines.reduce((sum, l) => sum.add(l.lineTotal), new Prisma.Decimal(0));
 
@@ -115,10 +199,13 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
             items: {
               create: lines.map((l) => ({
                 menuItemId: l.menu.id,
-                menuNameSnapshot: l.menu.name,
-                unitPriceSnapshot: l.menu.price,
+                menuNameSnapshot: l.name,
+                unitPriceSnapshot: l.unitPrice,
                 quantity: l.quantity,
                 lineTotal: l.lineTotal,
+                size: l.size,
+                halfAMenuItemId: l.halves?.[0].id ?? null,
+                halfBMenuItemId: l.halves?.[1].id ?? null,
               })),
             },
           },
@@ -126,7 +213,8 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
         const stockWarnings = await deductStockFifo(tx, {
           orderId: order.id,
           actorId: cashierId,
-          items: lines.map((l) => ({ menuItemId: l.menu.id, quantity: l.quantity })),
+          // Fractional quantities: size portion factor, or half of each flavour's recipe for Half & Half.
+          items: lines.flatMap((l) => l.portions.map((p) => ({ menuItemId: p.menuItemId, quantity: p.factor.mul(l.quantity) }))),
         });
         return { orderId: order.id, warnings: stockWarnings };
       });
