@@ -250,15 +250,20 @@ model OrderItem {
   lineTotal         Decimal    @map("line_total") @db.Decimal(10, 2)
   // Size sold (null for items without sizes) and, for Half & Half lines, the two flavours.
   size              PizzaSize?
+  // Add-on rows (category ADD_ON) point at the pizza line they were ticked for; null for normal lines.
+  parentItemId      String?    @map("parent_item_id")
   halfAMenuItemId   String?    @map("half_a_menu_item_id")
   halfBMenuItemId   String?    @map("half_b_menu_item_id")
 
-  order    Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  menuItem MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
-  halfA    MenuItem? @relation("OrderItemHalfA", fields: [halfAMenuItemId], references: [id], onDelete: Restrict)
-  halfB    MenuItem? @relation("OrderItemHalfB", fields: [halfBMenuItemId], references: [id], onDelete: Restrict)
+  order    Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  menuItem MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  halfA    MenuItem?   @relation("OrderItemHalfA", fields: [halfAMenuItemId], references: [id], onDelete: Restrict)
+  halfB    MenuItem?   @relation("OrderItemHalfB", fields: [halfBMenuItemId], references: [id], onDelete: Restrict)
+  parent   OrderItem?  @relation("OrderItemAddOns", fields: [parentItemId], references: [id], onDelete: Restrict)
+  addOns   OrderItem[] @relation("OrderItemAddOns")
 
   @@index([orderId])
+  @@index([parentItemId])
   @@map("order_items")
 }
 

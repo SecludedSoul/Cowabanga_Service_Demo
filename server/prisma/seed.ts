@@ -124,6 +124,7 @@ async function main() {
     { name: 'Pizza GG', category: MenuCategory.SIGNATURE_PIZZA, price: 340, description: 'Meatless garden greens & roasted vegetables' },
     { name: 'Yuzu Craft Soda', category: MenuCategory.DRINK, price: 85, description: 'Chilled craft yuzu sparkling soda' },
     { name: 'Spicy Honey Dip', category: MenuCategory.ADD_ON, price: 45, description: 'House-infused chili honey dipping cup' },
+    { name: 'Extra Mozzarella', category: MenuCategory.ADD_ON, price: 60, description: 'Extra Fior di Latte on top' },
     { name: 'Drinking Water', category: MenuCategory.DRINK, price: 20, description: 'Chilled drinking water, 600 ml' },
   ];
 
@@ -217,6 +218,7 @@ async function main() {
 
     ['Yuzu Craft Soda', 'Yuzu Craft Soda Bottle', 1],
     ['Spicy Honey Dip', 'Spicy Honey Sauce', 30],
+    ['Extra Mozzarella', 'Fior di Latte Mozzarella', 50],
     ['Drinking Water', 'Drinking Water Bottle', 1], // RESALE: sold as-is, 1 bottle per sale
   ];
 

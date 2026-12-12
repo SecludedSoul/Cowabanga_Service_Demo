@@ -45,6 +45,8 @@ export interface MenuItem {
 export interface OrderItem {
   id: string;
   menuItemId: string;
+  /** Set on add-on rows: the id of the pizza line they were ticked for. */
+  parentItemId: string | null;
   name: string;
   size: PizzaSize | null;
   unitPrice: number;

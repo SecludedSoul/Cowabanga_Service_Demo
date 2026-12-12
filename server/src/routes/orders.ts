@@ -46,6 +46,8 @@ const createSchema = z.object({
         size: z.enum(['SMALL', 'MEDIUM', 'SLICE']).optional(),
         // Half & Half: the two flavours. Prices and portions are always resolved server-side.
         halves: z.tuple([z.string().uuid(), z.string().uuid()]).optional(),
+        // Add-ons ticked for this pizza (ADD_ON menu items). Prices and stock come from the database.
+        addOns: z.array(z.string().uuid()).max(10).optional(),
       }),
     )
     .min(1)
