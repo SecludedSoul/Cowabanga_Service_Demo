@@ -11,7 +11,16 @@
  *     The Medium price is the target's CURRENT menu price, so existing prices are kept.
  *   - menu items missing from the target (pizzas, drinks, add-ons, Half & Half) are created with their
  *     sizes and, where the ingredient exists in the target, their recipe
- * It never changes existing menu prices, names, existing size rows, existing add-ons, stock, orders or users,
+ *
+ *   replace: tsx prisma/catalog-sync.ts replace [--apply]  (ONE-OFF, destructive for the catalogue only)
+ *     Makes the target's menu items and ingredients equal to the snapshot (every field, sizes, recipes):
+ *     - snapshot items are created or overwritten by name
+ *     - target menus/ingredients NOT in the snapshot are deleted, or, when order history / stock history
+ *       references them (foreign keys forbid deleting), switched to inactive
+ *     Users, orders, order lines, stock batches and transactions, shifts and audit logs are never touched.
+ *     Dry run by default.
+ *
+ * (sync) It never changes existing menu prices, names, existing size rows, existing add-ons, stock, orders or users,
  * and never prints DATABASE_URL. Test rows (name starting "ZZ ") are skipped.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,13 +33,23 @@ const isTest = (name: string) => name.startsWith('ZZ ');
 
 interface Snapshot {
   exportedAt: string;
-  ingredients: Array<{ name: string; type: IngredientType }>;
+  ingredients: Array<{
+    name: string;
+    type: IngredientType;
+    unit: string;
+    minStockThreshold: string;
+    defaultShelfLifeDays: number;
+    alertBeforeExpiryDays: number;
+    isActive: boolean;
+  }>;
   menus: Array<{
     name: string;
     category: MenuCategory;
     description: string | null;
     price: string;
     isHalfHalf: boolean;
+    imageUrl: string | null;
+    isActive: boolean;
     sizes: Array<{ size: PizzaSize; price: string; portionFactor: string; isActive: boolean }>;
     recipe: Array<{ ingredient: string; quantity: string }>;
   }>;
@@ -43,7 +62,15 @@ async function exportCatalog() {
   ]);
   const snap: Snapshot = {
     exportedAt: new Date().toISOString(),
-    ingredients: ingredients.filter((i) => !isTest(i.name)).map((i) => ({ name: i.name, type: i.type })),
+    ingredients: ingredients.filter((i) => !isTest(i.name)).map((i) => ({
+      name: i.name,
+      type: i.type,
+      unit: i.unit,
+      minStockThreshold: i.minStockThreshold.toString(),
+      defaultShelfLifeDays: i.defaultShelfLifeDays,
+      alertBeforeExpiryDays: i.alertBeforeExpiryDays,
+      isActive: i.isActive,
+    })),
     menus: menus
       .filter((m) => !isTest(m.name))
       .map((m) => ({
@@ -52,6 +79,8 @@ async function exportCatalog() {
         description: m.description,
         price: m.price.toString(),
         isHalfHalf: m.isHalfHalf,
+        imageUrl: m.imageUrl,
+        isActive: m.isActive,
         sizes: m.sizes.map((s) => ({ size: s.size, price: s.price.toString(), portionFactor: s.portionFactor.toString(), isActive: s.isActive })),
         recipe: m.recipeItems.map((r) => ({ ingredient: r.ingredient.name, quantity: r.quantityRequired.toString() })),
       })),
@@ -130,6 +159,80 @@ async function sync(apply: boolean) {
   }
 }
 
+async function replace(apply: boolean) {
+  const snap = JSON.parse(readFileSync(FILE, 'utf8')) as Snapshot;
+  const keepMenus = new Set(snap.menus.map((m) => m.name));
+  const keepIngs = new Set(snap.ingredients.map((i) => i.name));
+  const [menus, ingredients] = await Promise.all([
+    prisma.menuItem.findMany({ include: { _count: { select: { orderItems: true, halfAOrderItems: true, halfBOrderItems: true } } } }),
+    prisma.ingredient.findMany({ include: { _count: { select: { batches: true, stockTransactions: true } } } }),
+  ]);
+  const menuRefs = (m: (typeof menus)[number]) => m._count.orderItems + m._count.halfAOrderItems + m._count.halfBOrderItems;
+  const oldMenus = menus.filter((m) => !keepMenus.has(m.name));
+  const oldIngs = ingredients.filter((i) => !keepIngs.has(i.name));
+  const menuDelete = oldMenus.filter((m) => menuRefs(m) === 0);
+  const menuHide = oldMenus.filter((m) => menuRefs(m) > 0);
+  const ingDelete = oldIngs.filter((i) => i._count.batches + i._count.stockTransactions === 0);
+  const ingHide = oldIngs.filter((i) => i._count.batches + i._count.stockTransactions > 0);
+  const existingMenus = new Set(menus.map((m) => m.name));
+  const existingIngs = new Set(ingredients.map((i) => i.name));
+
+  console.log(apply ? 'REPLACING catalogue:' : 'DRY RUN (nothing is written; add --apply to write):');
+  console.log(`Menus in target now: ${menus.length}; ingredients: ${ingredients.length}`);
+  console.log(`Menus   delete (${menuDelete.length}): ${menuDelete.map((m) => m.name).join(', ') || '-'}`);
+  console.log(`Menus   hide, they have order history (${menuHide.length}): ${menuHide.map((m) => `${m.name} (${menuRefs(m)} lines)`).join(', ') || '-'}`);
+  console.log(`Ingred. delete (${ingDelete.length}): ${ingDelete.map((i) => i.name).join(', ') || '-'}`);
+  console.log(`Ingred. hide, they have stock history (${ingHide.length}): ${ingHide.map((i) => i.name).join(', ') || '-'}`);
+  console.log(`Menus   overwrite ${snap.menus.filter((m) => existingMenus.has(m.name)).length}, create ${snap.menus.filter((m) => !existingMenus.has(m.name)).length}`);
+  console.log(`Ingred. overwrite ${snap.ingredients.filter((i) => existingIngs.has(i.name)).length}, create ${snap.ingredients.filter((i) => !existingIngs.has(i.name)).length}`);
+  if (!apply) return;
+
+  await prisma.$transaction(
+    async (tx) => {
+      // 1. old menus lose their recipes (so their ingredients are free to go); then delete or hide them
+      await tx.recipeItem.deleteMany({ where: { menuItemId: { in: oldMenus.map((m) => m.id) } } });
+      await tx.menuItem.deleteMany({ where: { id: { in: menuDelete.map((m) => m.id) } } });
+      await tx.menuItem.updateMany({ where: { id: { in: menuHide.map((m) => m.id) } }, data: { isActive: false } });
+
+      // 2. ingredients: overwrite/create the snapshot ones, remove or hide the rest
+      const ingId = new Map<string, string>();
+      for (const i of snap.ingredients) {
+        const data = {
+          type: i.type,
+          unit: i.unit,
+          minStockThreshold: i.minStockThreshold,
+          defaultShelfLifeDays: i.defaultShelfLifeDays,
+          alertBeforeExpiryDays: i.alertBeforeExpiryDays,
+          isActive: i.isActive,
+        };
+        const row = await tx.ingredient.upsert({ where: { name: i.name }, update: data, create: { name: i.name, ...data } });
+        ingId.set(i.name, row.id);
+      }
+      await tx.ingredient.deleteMany({ where: { id: { in: ingDelete.map((i) => i.id) } } });
+      await tx.ingredient.updateMany({ where: { id: { in: ingHide.map((i) => i.id) } }, data: { isActive: false } });
+
+      // 3. menus: overwrite/create, then rebuild sizes and recipe from the snapshot
+      for (const m of snap.menus) {
+        const data = { category: m.category, description: m.description, price: m.price, isHalfHalf: m.isHalfHalf, imageUrl: m.imageUrl, isActive: m.isActive };
+        const row = await tx.menuItem.upsert({ where: { name: m.name }, update: data, create: { name: m.name, ...data } });
+        await tx.menuItemSize.deleteMany({ where: { menuItemId: row.id } });
+        await tx.recipeItem.deleteMany({ where: { menuItemId: row.id } });
+        if (m.sizes.length) {
+          await tx.menuItemSize.createMany({ data: m.sizes.map((z) => ({ menuItemId: row.id, size: z.size, price: z.price, portionFactor: z.portionFactor, isActive: z.isActive })) });
+        }
+        const lines = m.recipe.flatMap((r) => (ingId.has(r.ingredient) ? [{ menuItemId: row.id, ingredientId: ingId.get(r.ingredient)!, quantityRequired: r.quantity }] : []));
+        if (lines.length) await tx.recipeItem.createMany({ data: lines });
+      }
+    },
+    { timeout: 60_000 },
+  );
+  console.log('Done.');
+}
+
 const [mode, flag] = process.argv.slice(2);
-const run = mode === 'export' ? exportCatalog() : mode === 'sync' ? sync(flag === '--apply') : Promise.reject(new Error('usage: export | sync [--apply]'));
+const run =
+  mode === 'export' ? exportCatalog()
+  : mode === 'sync' ? sync(flag === '--apply')
+  : mode === 'replace' ? replace(flag === '--apply')
+  : Promise.reject(new Error('usage: export | sync [--apply] | replace [--apply]'));
 run.catch((e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

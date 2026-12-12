@@ -1,65 +1,140 @@
 {
-  "exportedAt": "2026-12-12T09:50:55.660Z",
+  "exportedAt": "2026-12-12T10:00:38.793Z",
   "ingredients": [
     {
       "name": "00 Flour",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "kg",
+      "minStockThreshold": "10",
+      "defaultShelfLifeDays": 180,
+      "alertBeforeExpiryDays": 14,
+      "isActive": true
     },
     {
       "name": "72h Sourdough Ball",
-      "type": "PREP"
+      "type": "PREP",
+      "unit": "ball",
+      "minStockThreshold": "20",
+      "defaultShelfLifeDays": 3,
+      "alertBeforeExpiryDays": 1,
+      "isActive": true
     },
     {
       "name": "Dish Sponge",
-      "type": "SUPPLY"
+      "type": "SUPPLY",
+      "unit": "pcs",
+      "minStockThreshold": "6",
+      "defaultShelfLifeDays": 3650,
+      "alertBeforeExpiryDays": 0,
+      "isActive": true
     },
     {
       "name": "Drinking Water Bottle",
-      "type": "RESALE"
+      "type": "RESALE",
+      "unit": "bottle",
+      "minStockThreshold": "24",
+      "defaultShelfLifeDays": 365,
+      "alertBeforeExpiryDays": 30,
+      "isActive": true
     },
     {
       "name": "Fior di Latte Mozzarella",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "g",
+      "minStockThreshold": "1500",
+      "defaultShelfLifeDays": 4,
+      "alertBeforeExpiryDays": 2,
+      "isActive": true
     },
     {
       "name": "Fresh Basil & Roasted Veggies",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "g",
+      "minStockThreshold": "400",
+      "defaultShelfLifeDays": 3,
+      "alertBeforeExpiryDays": 1,
+      "isActive": true
     },
     {
       "name": "Pepperoni Slices",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "g",
+      "minStockThreshold": "800",
+      "defaultShelfLifeDays": 14,
+      "alertBeforeExpiryDays": 3,
+      "isActive": true
     },
     {
       "name": "Pizza Box (Medium)",
-      "type": "SUPPLY"
+      "type": "SUPPLY",
+      "unit": "pcs",
+      "minStockThreshold": "30",
+      "defaultShelfLifeDays": 3650,
+      "alertBeforeExpiryDays": 0,
+      "isActive": true
     },
     {
       "name": "San Marzano Tomato Can",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "can",
+      "minStockThreshold": "12",
+      "defaultShelfLifeDays": 365,
+      "alertBeforeExpiryDays": 30,
+      "isActive": true
     },
     {
       "name": "San Marzano Tomato Sauce",
-      "type": "PREP"
+      "type": "PREP",
+      "unit": "g",
+      "minStockThreshold": "2000",
+      "defaultShelfLifeDays": 5,
+      "alertBeforeExpiryDays": 2,
+      "isActive": true
     },
     {
       "name": "Smoked Ham & Pineapple",
-      "type": "RAW"
+      "type": "RAW",
+      "unit": "g",
+      "minStockThreshold": "600",
+      "defaultShelfLifeDays": 4,
+      "alertBeforeExpiryDays": 2,
+      "isActive": true
     },
     {
       "name": "Spicy Basil Chicken Mix",
-      "type": "PREP"
+      "type": "PREP",
+      "unit": "g",
+      "minStockThreshold": "600",
+      "defaultShelfLifeDays": 2,
+      "alertBeforeExpiryDays": 1,
+      "isActive": true
     },
     {
       "name": "Spicy Honey Sauce",
-      "type": "PREP"
+      "type": "PREP",
+      "unit": "g",
+      "minStockThreshold": "300",
+      "defaultShelfLifeDays": 30,
+      "alertBeforeExpiryDays": 5,
+      "isActive": true
     },
     {
       "name": "Trash Bag",
-      "type": "SUPPLY"
+      "type": "SUPPLY",
+      "unit": "pcs",
+      "minStockThreshold": "20",
+      "defaultShelfLifeDays": 3650,
+      "alertBeforeExpiryDays": 0,
+      "isActive": true
     },
     {
       "name": "Yuzu Craft Soda Bottle",
-      "type": "RESALE"
+      "type": "RESALE",
+      "unit": "bottle",
+      "minStockThreshold": "12",
+      "defaultShelfLifeDays": 90,
+      "alertBeforeExpiryDays": 14,
+      "isActive": true
     }
   ],
   "menus": [
@@ -69,6 +144,8 @@
       "description": "Thai-inspired spicy basil chicken & mozzarella",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -97,6 +174,8 @@
       "description": "Smoked ham, sweet pineapple & mozzarella",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -125,6 +204,8 @@
       "description": null,
       "price": "60",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     },
@@ -134,6 +215,8 @@
       "description": null,
       "price": "65",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     },
@@ -143,6 +226,8 @@
       "description": "Smoked ham, sweet pineapple & mozzarella",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -171,6 +256,8 @@
       "description": null,
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -199,6 +286,8 @@
       "description": "Cheese Pizza",
       "price": "329",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -227,6 +316,8 @@
       "description": null,
       "price": "30",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -241,6 +332,8 @@
       "description": "Chilled drinking water, 600 ml",
       "price": "35",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -255,6 +348,8 @@
       "description": "Extra Fior di Latte on top",
       "price": "60",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -269,6 +364,8 @@
       "description": null,
       "price": "30",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -283,6 +380,8 @@
       "description": null,
       "price": "30",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -297,6 +396,8 @@
       "description": "Meatless garden greens & roasted vegetables",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -325,6 +426,8 @@
       "description": "Pick any two pizzas, one flavour on each half",
       "price": "439",
       "isHalfHalf": true,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -347,6 +450,8 @@
       "description": null,
       "price": "5",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     },
@@ -356,6 +461,8 @@
       "description": "San Marzano tomato, Fior di Latte, fresh basil",
       "price": "379",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -384,6 +491,8 @@
       "description": null,
       "price": "309",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -406,6 +515,8 @@
       "description": null,
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -428,6 +539,8 @@
       "description": "Classic New York style pepperoni & mozzarella",
       "price": "409",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -456,6 +569,8 @@
       "description": "Extra pepperoni slices with spicy honey drizzle",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -484,6 +599,8 @@
       "description": null,
       "price": "30",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     },
@@ -493,6 +610,8 @@
       "description": "House-infused chili honey dipping cup",
       "price": "45",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": [
         {
@@ -507,6 +626,8 @@
       "description": null,
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -535,6 +656,8 @@
       "description": null,
       "price": "30",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     },
@@ -544,6 +667,8 @@
       "description": "Meatless garden greens & roasted vegetables",
       "price": "439",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [
         {
           "size": "SMALL",
@@ -572,6 +697,8 @@
       "description": null,
       "price": "20",
       "isHalfHalf": false,
+      "imageUrl": null,
+      "isActive": true,
       "sizes": [],
       "recipe": []
     }
