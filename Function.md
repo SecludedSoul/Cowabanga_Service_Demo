@@ -1,0 +1,121 @@
+# Function.md: what the system can do today
+
+Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` and deployed on Railway unless marked otherwise.
+*Last updated: 2026-12-12.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
+
+## 1. Who can use what
+
+| Screen | Device | Roles |
+| --- | --- | --- |
+| `/login` | any | everyone (password or 4-8 digit PIN; login attempts are throttled) |
+| `/pos` | iPad landscape | CASHIER, MANAGER, OWNER |
+| `/liff/orders` (kitchen) | phone / tablet | STAFF, MANAGER, OWNER |
+| `/liff/clock-in` | phone | STAFF (a HeadShift also sees approvals) |
+| `/liff/stock` | phone | STAFF, ADMIN, MANAGER |
+| `/dashboard` | desktop | OWNER, MANAGER |
+| `/schedule` | desktop | MANAGER, OWNER |
+| `/admin` | desktop | ADMIN, OWNER |
+
+Access is checked twice: the router blocks screens by role, and every API route re-checks the role. **HeadShift** is not a role: it is read from the `shifts` table for the day (the staff member the manager marked as head of that shift).
+In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher between two demo staff (Beam S. = HeadShift, Top P. = Line Cook).
+
+## 2. Selling (POS, `/pos`)
+
+- **Menu grid** with category tabs (All, Signature Pizzas, Drinks), photo or branded fallback card, and a "from ฿" price for sized pizzas. Add-ons are not sold from the grid; they are ticked on the pizza.
+- **Options window** when a pizza is tapped:
+  - Pizza with sizes: choose **Small tray / Medium tray / Slice** and, on the same screen, tick optional **add-ons** (extra cheese, dips...). Nothing ticked = no add-on.
+  - **Half & Half:** step 1 choose the tray size (Small or Medium) and the pizza on each half; step 2 choose add-ons. Priced like any menu item, per size.
+  - A pizza with one size and no add-ons configured goes straight into the cart. Drinks go straight into the cart.
+  - The window has a fixed size and scrolls inside, so a long menu never breaks the layout.
+- **Cart:** quantity +/-, remove, lines show size, halves and `+ add-on` notes; identical lines merge (same pizza, size, halves and add-ons). The server recalculates every price; the client only sends ids.
+- **Pay Now or Pay Later**, with payment category **Cash / PromptPay / Card / Delivery** (Delivery is only a label for delivery-platform orders taken at the counter; there is no delivery integration).
+- **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
+- **Active orders drawer:** live list with status, items and add-ons; mark paid (choose method), hand over, and see handed-over-but-unpaid orders until they are paid.
+- Live clock (Bangkok time), connection indicator, sign-out.
+
+## 3. Kitchen (`/liff/orders`)
+
+- Live ticket list (server-sent events) with elapsed timers; new tickets are highlighted.
+- **Accept order** (NEW -> PREPARING, shown as "In oven") and **Mark ready** (-> READY). Add-ons show as `+ name` under their pizza.
+- **New-order alerts** (switch at the top): two-note chime, vibration, banner, flashing tab title, browser notification when the page is hidden and permitted, and a screen wake lock. Also announces orders that arrived while the connection was down.
+  Limits: needs one tap to turn on, the page must stay open, and iOS Safari / LINE's in-app browser have no browser notifications (chime and banner still work).
+- Handed-over orders that still await payment belong to the cashier and are hidden here.
+
+## 4. Orders, payment and stock rules (server)
+
+- Order status `NEW -> PREPARING -> READY -> COMPLETED`; payment status `UNPAID -> PAID` or `VOID`. Pay-Later orders can be handed over before payment.
+- **Void** (MANAGER/OWNER only, reason required) keeps the order and writes an audit log. Orders and order lines are never deleted. Void does not restore stock.
+- **FIFO stock deduction** inside one transaction: oldest expiry first (items with no expiry last), every deduction logged as a stock transaction. Fractional needs are summed across the whole order and rounded once (8 slices of one pizza = exactly 1 dough ball).
+- **Sizes:** one recipe per pizza, scaled per size by a portion factor (placeholders: Medium 1, Small 0.6, Slice 0.125, adjustable in Admin).
+- **Half & Half:** no recipe of its own; each flavour's recipe is deducted at half a portion of the chosen size.
+- **Add-ons:** each ticked add-on is its own priced order row under the pizza, charged per pizza, with its own recipe deducted once per pizza (not scaled by size). Only valid on pizzas, active add-on items, no duplicates.
+- Order numbers (`CB-1001`...), today's list, active list, and a live event stream for POS, kitchen and dashboard.
+
+## 5. Stock (`/liff/stock`, mobile)
+
+- **Stock In** with quantity and expiry date (defaulted from the item's shelf life); supplies need no expiry date.
+- **Waste / Out** with a reason.
+- **Expiring soon** list (batches inside the alert window, supplies excluded).
+- Kind filter chips (All / Raw / Prep / Resale / Supplies), search, and a kind tag on each item. Touch targets are at least 48 px.
+
+### Stock item kinds
+
+| Kind | Meaning | Examples |
+| --- | --- | --- |
+| Raw | bought ingredients | flour, cheese, basil, canned tomato |
+| Prep | made in-house from raw | dough ball, tomato sauce, honey sauce |
+| Resale | bought and sold as-is (1:1 recipe with a drink menu item) | water, soda |
+| Supplies | consumables: no expiry, never in a recipe | sponge, bin bags, pizza boxes |
+
+Supplies are skipped by expiry alerts but still raise low-stock alerts; they are adjusted by hand. Prep items are received like other stock today; automatic production batches are planned.
+
+## 6. Admin (`/admin`)
+
+**Menu and recipes (BOM)**
+- Create / edit / activate / deactivate menu items (name, category Pizza / Drink / Add-on, description, price, image URL, Half & Half flag).
+- **Delete** a menu item only if no order ever used it (as an item or as a Half & Half flavour); otherwise a clear message explains and recommends turning Active off.
+- **Sizes editor:** Small / Medium / Slice with price, portion factor and active flag (saving syncs the base price to Medium, else the cheapest). Half & Half allows Small and Medium only.
+- **Recipe editor:** ingredient + quantity per pizza (supplies are excluded from the picker).
+
+**Ingredients**
+- Filter tabs with counts, kind dropdown per item, unit, low-stock threshold, default shelf life, alert-before-expiry days, Active flag, Save only when changed, Delete (blocked with an explanation if a recipe or stock history uses it).
+- Add a new ingredient with its kind. Changing an ingredient that is in a recipe to Supplies is refused and names the menus.
+
+**Stock adjust:** pick a batch, set the counted quantity with a required reason (audited); shows the kind and "No expiry".
+
+Every create / update / delete here writes an audit log entry.
+
+## 7. Owner dashboard (`/dashboard`)
+
+- Today's sales, number of paid orders, and a comparison with the same day last week (sales counted by paid time on the Bangkok day, VOID excluded).
+- **Payment mix** chart with a table (Cash / PromptPay / Card / Delivery).
+- **Top pizzas** (Half & Half credits half a pizza and half the revenue to each flavour; slices count by their portion factor).
+- **Stock alerts:** low stock and expiring batches, with the item kind.
+- **Attendance** for today's shifts and a recent **audit feed**.
+- **CSV export** of the day's orders.
+
+## 8. Staff and shifts
+
+- **`/schedule` (manager):** weekly shift grid, duty tags, assign the HeadShift, add / edit / delete shifts, clock-in verification status, **payroll CSV** export.
+- **`/liff/clock-in` (staff):** today's shift card, Clock In / Clock Out. A late clock-in is flagged (10 minutes grace). Unless the staff member is the HeadShift, the clock-in waits as PENDING for approval.
+- **HeadShift approvals:** the HeadShift sees pending clock-ins and Confirms or Rejects them (checked against the `shifts` table). A Flex message to the HeadShift is sent through LINE when a token is configured; otherwise it is logged to the console.
+
+## 9. Platform
+
+- **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
+- **Realtime:** server-sent events; the screens resync after a reconnect.
+- **Timezone:** stored in UTC, calculated in Asia/Bangkok.
+- **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
+- **Database:** PostgreSQL via Prisma 6, 12 tables, 5 migrations; idempotent demo seed (not run in production).
+- **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
+
+## 10. Not built yet (planned)
+
+- LINE Messaging API push of new orders to on-shift kitchen staff or a kitchen LINE group.
+- Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
+- Packaging (boxes) auto-deducted per order and size.
+- Web Push for alerts with the app closed (outside LINE).
+
+## 11. Out of scope
+
+Delivery-platform integrations (LINE MAN etc.), receipt OCR, customer-facing order tracking or marketing broadcasts, tax invoices / accounting, thermal printer drivers. Not tested with real LINE LIFF or on physical devices yet; there are no automated tests.

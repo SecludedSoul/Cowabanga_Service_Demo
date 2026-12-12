@@ -1,25 +1,25 @@
 # AGENTS.md — Cowabunga Bangkok Service (Demo)
 
-> **References:** Read `docs/URS.md` for business flows, `DESIGN_AGENT.md` (or `docs/DESIGN_AGENT.md`) for visual tokens, and `server/prisma/schema.prisma` for the 12-table database schema before implementing any feature. Keep this Demo strictly within scope.
+> **References:** `Function.md` lists everything the system can do today (read it first to know what exists). Read `docs/URS.md` for business flows, `DESIGN_AGENT.md` (or `docs/DESIGN_AGENT.md`) for visual tokens, and `server/prisma/schema.prisma` for the 12-table database schema before implementing any feature. Keep this Demo strictly within scope.
 
 ## 0. Current Project Status (Handoff State)
 
-*Last updated: 2026-12-12.*
+*Last updated: 2026-12-12 (all work below is merged to `main` and deployed).*
 
-* **Phases 1–3 are BUILT and DEPLOYED (demo-grade).** GitHub repo: `SecludedSoul/Cowabanga_Service_Demo` (branch `main`). Railway auto-deploys on every push to `main` (Git Deploy). Railway project = 1 web service (Express serves `client/dist`) + 1 **new, separate** Postgres (not the original demo DB). The production DB has been migrated (pre-deploy) and seeded (`6` users, `9` menus, `21` shifts, 0 orders). Deploy settings and the checklist are in `DEPLOY.md`.
+* **Phases 1–3 are BUILT and DEPLOYED (demo-grade).** GitHub repo: `SecludedSoul/Cowabanga_Service_Demo` (branch `main`). Railway auto-deploys on every push to `main` (Git Deploy). Railway project = 1 web service (Express serves `client/dist`) + 1 **new, separate** Postgres (not the original demo DB). The production DB is migrated automatically on deploy. On 2026-12-12 its **menu and ingredient catalogue was replaced once** with the local catalogue via `server/prisma/catalog-sync.ts replace` (26 menu items, 15 ingredients with kinds, 39 size rows; 7 users, 0 orders at that time; users, orders, stock batches, shifts and audit logs untouched). The 6 new ingredients have no stock until received at `/liff/stock`. Deploy settings and the checklist are in `DEPLOY.md`.
 * **Prisma v6 (DONE & LOCKED):** `prisma@6.19.3` (now in `server/` **dependencies**, so the pre-deploy migrate works in production) and `@prisma/client@6`. 12 tables, five migrations: `20261211204318_init`, `20261212053239_add_pizza_sizes_half_half` (adds `menu_item_sizes`, `menu_items.is_half_half`, `order_items.size/half_a/half_b`) `20261212055725_add_delivery_payment_method` (`PaymentMethod` gains `DELIVERY`) and `20261212071414_add_ingredient_type_and_optional_expiry` (`ingredients.type`, `inventory_batches.expires_at` nullable). The first two new migrations are deployed; the last two (`add_order_item_addons` adds `order_items.parent_item_id`) were merged to `main` on 2026-12-12 and apply on the next Railway deploy. All are additive.
 * **CRITICAL CONSTRAINTS FOR AGENT:**
   * **DO NOT** upgrade `prisma` or `@prisma/client` to v7. (`npm audit` reports 4 high advisories in Prisma's CLI chain; the only fix is v7. Accepted for the demo.)
   * **DO NOT** create `prisma.config.ts` (keep env loading via `.env` and seed via `package.json`).
   * **DO NOT** alter `server/prisma/schema.prisma` unless explicitly requested by the user. (The user explicitly approved the pizza sizes / Half & Half change on 2026-12-12.)
   * **DO NOT** deploy, push, or write to a production database without the user's explicit go-ahead. Never print or commit secrets (`.gitignore` blocks `.env`, `.env.*`, `*.pem`, `*.key`; `.env.example` is the only env file in git).
-* **Demo DB caveat:** `server/.env` on the developer's machine currently points at the **production** Railway Postgres, so `npm run dev` writes to the same DB as the live site. Orders can only be voided, never deleted (by design).
+* **Local dev uses Docker Postgres, never production:** container `cowabunga-pg` (`postgres:16`, `127.0.0.1:5432`, volume `cowabunga-pgdata`), with `server/.env` and the root `.env` pointing at it (git-ignored; `LIFF_MOCK=true`, `VITE_LIFF_MOCK=true`). Start it with `docker start cowabunga-pg`, then `cd server && npx prisma migrate deploy && npx prisma db seed`, then `npm run dev` from the repo root. Local data (orders, test rows, edits made in `/admin`) never travels with a deploy; see "Catalogue sync" below. Orders can only be voided, never deleted (by design).
 * **Seeded accounts:** `owner`, `manager`, `admin`, `cashier1` — password `cowabunga123`, PIN `1234` (change before sharing the link publicly). Staff use LIFF Mock (`U_DEMO_HEADSHIFT_001` Beam S. = HeadShift, `U_DEMO_LINECOOK_002` Top P. = Line Cook).
 * **Production env (Railway Variables on the web service):** `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET` (32+ chars; server refuses to start otherwise), `NODE_ENV=production`, `APP_URL`, `LIFF_MOCK`, `VITE_LIFF_MOCK` (both `true` = demo Mock; **`VITE_LIFF_MOCK` is read at build time**, redeploy after changing). Railway Build `npm run build`, Pre-deploy `npm run migrate:deploy` (= `cd server && npx prisma migrate deploy`; do NOT use bare `npx prisma` at repo root, it would fetch v7), Start `npm run start`, Healthcheck `/api/health`.
 * **Seeding a fresh DB:** `cd server`, set `$env:DATABASE_URL` to the target DB's **public** URL (internal Railway URL is unreachable locally), then `npx prisma db seed` (idempotent; also repairs/fills the current week's shifts).
-* **Next Immediate Milestone (TODO):** User acceptance of the live demo. Known leftovers are listed below.
+* **Next Immediate Milestone (TODO):** user acceptance of the live demo, then the roadmap in "Roadmap / next steps" below. Immediate data leftovers on production: receive stock for the new ingredients, add pizza recipes, fix drink recipes that point at the wrong bottle (Coke Zero / Fanta Grape deduct the water bottle, Coke / Fanta Orange the Yuzu bottle), set the Half & Half price, change the Postgres password (the public URL was shared in chat), change the seeded passwords.
 
-### Pizza sizes & Half & Half (added 2026-12-12, local only until pushed)
+### Pizza sizes & Half & Half (added 2026-12-12, deployed)
 * **Sizes:** `SMALL` / `MEDIUM` / `SLICE` (UI: Small tray / Medium tray / Slice) live in `menu_item_sizes` (price + `portionFactor` per menu item). A menu item with no active size row sells at `menu_items.price` (drinks, add-ons, or pizzas not configured yet), so deploying the migration changes nothing until sizes are set in `/admin`. Saving sizes syncs `menu_items.price` to the Medium (else cheapest) price.
 * **Stock:** ONE recipe per pizza, scaled by the size's `portionFactor` (Medium 1, Small 0.6, Slice 0.125 are the seeded placeholders). `deductStockFifo` sums fractional needs per ingredient across the whole order and rounds to 2 dp once (8 slices = exactly 1 dough ball).
 * **Half & Half:** a normal menu item (`is_half_half`) priced per size (Small/Medium only, no Slice) like any other item, seeded at the highest pizza price. It has no recipe; the order line stores the two flavours (`half_a/half_b_menu_item_id`) and each flavour's recipe is deducted at 0.5 x portion. The POS options window (`PizzaOptionsModal.vue`) picks size and the two flavours. The server prices and validates everything; the client only sends ids, size, and flavour ids.
@@ -40,13 +40,23 @@
 ### Catalogue sync to another database (`server/prisma/catalog-sync.ts`)
 * Local data never travels with a deploy: migrations carry the schema only, and the seed is not run on Railway (and never overwrites existing rows). To bring the local catalogue to production use the script instead; `prisma/catalog.json` is the exported snapshot (names, kinds, sizes, add-ons, no secrets or orders).
 * `tsx prisma/catalog-sync.ts export` rewrites the snapshot from `DATABASE_URL`; `... sync` is a **dry run** that prints what would change; `... sync --apply` writes in one transaction. Run it against production only with the user's go-ahead, with `DATABASE_URL` set to the Railway **public** URL for that one command.
-* It syncs by name and is additive: ingredient kind (existing ingredients only), size rows for pizzas that have none (the Medium price is the target's current menu price, so prices are kept), and missing Half & Half / Add-on items with recipes. It never changes existing prices, sizes, add-ons, stock, orders or users, and reports everything it skipped (e.g. pizzas whose name is not in the target). Re-running is a no-op.
+* `sync` is additive (below). `replace [--apply]` is the ONE-OFF overwrite used on 2026-12-12: it makes menus and ingredients equal to the snapshot (every field, sizes, recipes), deletes target rows the snapshot lacks when no order/stock history references them and otherwise sets them inactive; users, orders, order lines, batches, stock transactions, shifts and audit logs are never touched.
+* `sync` syncs by name and is additive: ingredient kind (existing ingredients only), size rows for pizzas that have none (the Medium price is the target's current menu price, so prices are kept), and missing Half & Half / Add-on items with recipes. It never changes existing prices, sizes, add-ons, stock, orders or users, and reports everything it skipped (e.g. pizzas whose name is not in the target). Re-running is a no-op.
 
-### New-order alerts (kitchen screen, branch `feat/order-alerts`)
+### New-order alerts (kitchen screen)
 * `/liff/orders` has a "New-order alerts" switch (`lib/orderAlerts.ts`). On, each `order.created` SSE event (and any NEW order found after an SSE reconnect) plays a two-note chime, vibrates, shows a banner, flashes the tab title when hidden, and shows a browser Notification when the page is hidden and permission is granted. The screen wake lock keeps a tablet awake. The cashier POS does not alert (the orders store only announces when the kitchen view passes a handler).
 * **Limits (browser rules, not bugs):** sound needs a tap first (a stored "on" re-arms on the first tap after a reload, the card then says "Tap to unlock sound"); the page must stay open and the phone unlocked; iOS Safari and LINE's in-app browser have no Notification API (chime + banner still work). Alerts with the app closed or the screen locked need Web Push (service worker + VAPID keys + server sender): not built.
 
-* **Prod after deploy:** `npm run migrate:deploy` applies the migration automatically; the seed is NOT run on prod, so create sizes and the "Half & Half" item in `/admin` (or run the idempotent seed deliberately).
+### Production data rules
+* The seed is NOT run on Railway and never overwrites existing rows (`update: {}`); migrations carry the schema only. Change production menus/ingredients either in `/admin` or with `catalog-sync.ts` (always run the dry run first; `replace --apply` deletes catalogue rows that history does not reference and hides the ones it does).
+* To run it against production: set `DATABASE_URL` to the Railway **public** URL for that one command only, never write the URL into a file in the repo, and never run `--apply` without the user's go-ahead.
+
+### Roadmap / next steps (not built)
+* **LINE Messaging API for new orders:** `pushFlex` (`server/src/services/line.ts`) and `users.line_user_id` already exist; add a push to on-shift kitchen staff (or a kitchen LINE group) on `order.created`, with a button to `/liff/orders`. Needs a real LINE OA, `LINE_CHANNEL_ACCESS_TOKEN`, staff added as friends, and attention to the monthly push quota. Complements the in-page alerts, which need the page open.
+* **PREP production batches:** make-batch action that FIFO-deducts RAW inputs and creates a PREP batch with its own expiry.
+* **Packaging auto-deduct per order** (boxes per size; not scaled by `portionFactor`).
+* **Web Push** (service worker + VAPID) only if alerts must work with the app closed outside LINE.
+* Pizza recipes and drink-to-bottle recipe fixes on production (data, not code).
 
 ### Implementation notes worth knowing
 * **Dev:** run `npm run dev` from the **repo root** (starts API :3000 + Vite :5173). Running Vite alone gives `ECONNREFUSED 127.0.0.1:3000` (502). The Vite proxy targets `127.0.0.1` on purpose (`localhost` resolves to IPv6 and fails).
@@ -57,7 +67,7 @@
 * **Windows tooling:** very long single shell commands are rejected; write scripts to files. Package scripts at the root use `npm --prefix`.
 
 ### Known limitations / TODO (not blockers for the demo)
-* Not tested with real LINE LIFF or on a physical iPad/phone (Mock + desktop browser only). No automated tests.
+* Not tested with real LINE LIFF or on a physical iPad/phone (Mock + desktop browser only). No automated tests. The new-order sound/notification, the options window and the other UI added on 2026-12-12 were verified by typecheck, build, Vite compile and API tests, not by clicking through a browser.
 * Menu photos are missing (cards show the styled fallback); set `imageUrl` in `/admin` after adding files to `client/public/images/menu/`. Logo PNG has a dark box (needs a transparent version).
 * Clock-in time window is not enforced; the HeadShift Reject button has no reason field (API accepts `note`); a manager cannot override HeadShift approvals (by design).
 * `LIFF_MOCK=true` on the live site lets anyone sign in as demo staff; set both mock flags to `false` and configure LINE credentials before real use.
@@ -163,7 +173,7 @@ Express serves the built Vue app (`client/dist`) in production on the same HTTPS
 4. **Order & Payment State Separation:**
    * `orderStatus`: `NEW` | `PREPARING` | `READY` | `COMPLETED` | `CANCELLED`
    * `paymentStatus`: `UNPAID` | `PAID` | `VOID`
-5. **FIFO Stock Deduction:** Confirming an order MUST deduct ingredients from `inventory_batches` (`status = 'ACTIVE'`, ordered by `expiresAt ASC`) inside a `prisma.$transaction`, logging each deduction in `stock_transactions`.
+5. **FIFO Stock Deduction:** Confirming an order MUST deduct ingredients from `inventory_batches` (`status = 'ACTIVE'`, ordered by `expiresAt ASC NULLS LAST` then `receivedAt`) inside a `prisma.$transaction`, logging each deduction in `stock_transactions`.
 6. **Timezone:** Store UTC timestamps in PostgreSQL; calculate daily sales cutoffs, shift dates, and expiry alerts using `Asia/Bangkok` (`UTC+7`).
 7. **LINE LIFF Demo / Mock Mode (`VITE_LIFF_MOCK=true`):**
    * When `VITE_LIFF_MOCK=true`, allow `/liff/*` routes to run in a standard browser without live LINE OA credentials, displaying a subtle dev switcher to toggle between seeded staff (`Beam S. (HeadShift)` and `Top P. (Line Cook)`).
@@ -174,6 +184,8 @@ Express serves the built Vue app (`client/dist`) in production on the same HTTPS
 * [x] **Phase 1 (DONE):** Express core (`health`, `auth`, `RBAC`, `menus`, `orders` + FIFO deduction + `VOID` + SSE) + Vue 3 scaffold + Login + `/pos` + `/liff/orders` (with Mock LIFF switcher & menu image fallback).
 * [x] **Phase 2 (DONE):** Shift/Attendance APIs (Dynamic HeadShift check) + Stock In/Waste APIs + `/schedule` + `/liff/clock-in` + `/liff/stock`.
 * [x] **Phase 3 (DONE, deployed to Railway):** Admin Master & BOM APIs + Owner Dashboard analytics APIs + `/admin` + `/dashboard` + Railway production build (`client/dist` served by Express).
+* [x] **Phase 4 (DONE, deployed 2026-12-12):** admin delete for menus/ingredients; pizza sizes + Half & Half; Delivery payment category; stock item kinds (Raw/Prep/Resale/Supplies, supplies without expiry); add-ons inside the pizza options window; new-order sound + notification on the kitchen screen; catalogue sync script. Details in the sections of section 0.
+* [ ] **Phase 5 (PLANNED):** see "Roadmap / next steps" in section 0.
 
 ## 8. Required Environment Variables
 

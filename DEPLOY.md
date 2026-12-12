@@ -1,6 +1,6 @@
 # Deploying to Railway (checklist)
 
-One web service (Express serves the built Vue app) + one Railway PostgreSQL. Nothing here has been deployed yet.
+One web service (Express serves the built Vue app) + one Railway PostgreSQL. **Deployed:** Railway auto-deploys every push to `main` (Git Deploy) and runs the pre-deploy migration below. Status and data rules are in `Claude.md` section 0; the feature list is in `Function.md`.
 
 Railway's `railway.json` "Config as Code" is deprecated for new services, so these are **Dashboard settings**.
 
@@ -37,7 +37,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 1. **Use a separate production database.** The demo seed and all test data (voided test orders, audit rows, a few stock
    movements) live in whichever database `server/.env` points to.
 2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production.
-3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent).
+3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent, never overwrites existing rows). It is not run on Railway. To copy a catalogue (menus, sizes, add-ons, ingredient kinds) from another database use `server/prisma/catalog-sync.ts` (`sync` is additive, `replace` is a one-off overwrite; both dry-run by default), see `Claude.md`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
 5. LINE: add `https://<your-domain>/liff/orders` etc. as the LIFF endpoint URL.
 
