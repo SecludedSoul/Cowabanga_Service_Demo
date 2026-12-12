@@ -1,0 +1,579 @@
+{
+  "exportedAt": "2026-12-12T09:43:19.963Z",
+  "ingredients": [
+    {
+      "name": "00 Flour",
+      "type": "RAW"
+    },
+    {
+      "name": "72h Sourdough Ball",
+      "type": "PREP"
+    },
+    {
+      "name": "Dish Sponge",
+      "type": "SUPPLY"
+    },
+    {
+      "name": "Drinking Water Bottle",
+      "type": "RESALE"
+    },
+    {
+      "name": "Fior di Latte Mozzarella",
+      "type": "RAW"
+    },
+    {
+      "name": "Fresh Basil & Roasted Veggies",
+      "type": "RAW"
+    },
+    {
+      "name": "Pepperoni Slices",
+      "type": "RAW"
+    },
+    {
+      "name": "Pizza Box (Medium)",
+      "type": "SUPPLY"
+    },
+    {
+      "name": "San Marzano Tomato Can",
+      "type": "RAW"
+    },
+    {
+      "name": "San Marzano Tomato Sauce",
+      "type": "PREP"
+    },
+    {
+      "name": "Smoked Ham & Pineapple",
+      "type": "RAW"
+    },
+    {
+      "name": "Spicy Basil Chicken Mix",
+      "type": "PREP"
+    },
+    {
+      "name": "Spicy Honey Sauce",
+      "type": "PREP"
+    },
+    {
+      "name": "Trash Bag",
+      "type": "SUPPLY"
+    },
+    {
+      "name": "Yuzu Craft Soda Bottle",
+      "type": "RESALE"
+    }
+  ],
+  "menus": [
+    {
+      "name": "1-UP",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Thai-inspired spicy basil chicken & mozzarella",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Aloha Hawaiian",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Smoked ham, sweet pineapple & mozzarella",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "110",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Beer Chang 320 ml",
+      "category": "DRINK",
+      "description": null,
+      "price": "60",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    },
+    {
+      "name": "Beer SINGHA 320 ml",
+      "category": "DRINK",
+      "description": null,
+      "price": "65",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    },
+    {
+      "name": "Canadian",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Smoked ham, sweet pineapple & mozzarella",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "110",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Cetara",
+      "category": "SIGNATURE_PIZZA",
+      "description": null,
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Cheese",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Cheese Pizza",
+      "price": "329",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "229",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "329",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "120",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Coke",
+      "category": "DRINK",
+      "description": null,
+      "price": "30",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Yuzu Craft Soda Bottle",
+          "quantity": "1"
+        }
+      ]
+    },
+    {
+      "name": "Coke Zero",
+      "category": "DRINK",
+      "description": "Chilled drinking water, 600 ml",
+      "price": "35",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Drinking Water Bottle",
+          "quantity": "1"
+        }
+      ]
+    },
+    {
+      "name": "Extra Mozzarella",
+      "category": "ADD_ON",
+      "description": "Extra Fior di Latte on top",
+      "price": "60",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Fior di Latte Mozzarella",
+          "quantity": "50"
+        }
+      ]
+    },
+    {
+      "name": "Fanta Grape",
+      "category": "DRINK",
+      "description": null,
+      "price": "30",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Drinking Water Bottle",
+          "quantity": "1"
+        }
+      ]
+    },
+    {
+      "name": "Fanta Orange",
+      "category": "DRINK",
+      "description": null,
+      "price": "30",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Yuzu Craft Soda Bottle",
+          "quantity": "1"
+        }
+      ]
+    },
+    {
+      "name": "GG",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Meatless garden greens & roasted vegetables",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Half & Half",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Pick any two pizzas, one flavour on each half",
+      "price": "439",
+      "isHalfHalf": true,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "270",
+          "portionFactor": "0.6",
+          "isActive": false
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Ice Cup",
+      "category": "DRINK",
+      "description": null,
+      "price": "5",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    },
+    {
+      "name": "Margherita",
+      "category": "SIGNATURE_PIZZA",
+      "description": "San Marzano tomato, Fior di Latte, fresh basil",
+      "price": "379",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "249",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "379",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Marinara",
+      "category": "SIGNATURE_PIZZA",
+      "description": null,
+      "price": "309",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "209",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "309",
+          "portionFactor": "1",
+          "isActive": true
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Mushroom Lemon",
+      "category": "SIGNATURE_PIZZA",
+      "description": null,
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Pepperoni",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Classic New York style pepperoni & mozzarella",
+      "price": "409",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "269",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "409",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Pepperoni+",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Extra pepperoni slices with spicy honey drizzle",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "110",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Schweppes Lime",
+      "category": "DRINK",
+      "description": null,
+      "price": "30",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    },
+    {
+      "name": "Spicy Honey Dip",
+      "category": "ADD_ON",
+      "description": "House-infused chili honey dipping cup",
+      "price": "45",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": [
+        {
+          "ingredient": "Spicy Honey Sauce",
+          "quantity": "30"
+        }
+      ]
+    },
+    {
+      "name": "Spicy Sesame",
+      "category": "SIGNATURE_PIZZA",
+      "description": null,
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "120",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Sprite",
+      "category": "DRINK",
+      "description": null,
+      "price": "30",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    },
+    {
+      "name": "Supreme",
+      "category": "SIGNATURE_PIZZA",
+      "description": "Meatless garden greens & roasted vegetables",
+      "price": "439",
+      "isHalfHalf": false,
+      "sizes": [
+        {
+          "size": "SMALL",
+          "price": "289",
+          "portionFactor": "0.6",
+          "isActive": true
+        },
+        {
+          "size": "MEDIUM",
+          "price": "439",
+          "portionFactor": "1",
+          "isActive": true
+        },
+        {
+          "size": "SLICE",
+          "price": "100",
+          "portionFactor": "0.125",
+          "isActive": false
+        }
+      ],
+      "recipe": []
+    },
+    {
+      "name": "Water",
+      "category": "DRINK",
+      "description": null,
+      "price": "20",
+      "isHalfHalf": false,
+      "sizes": [],
+      "recipe": []
+    }
+  ]
+}

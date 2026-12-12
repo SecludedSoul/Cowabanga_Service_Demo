@@ -37,6 +37,11 @@
 * **Pricing/stock (server is the authority):** add-on price x pizza quantity is added to the total; each add-on's own recipe is deducted once per pizza and is NOT scaled by the size's `portionFactor`. Add-ons are only accepted on `SIGNATURE_PIZZA` lines, active `ADD_ON` items only, no duplicates per pizza (else 400).
 * **Display:** POS cart, active-orders drawer and the kitchen `/liff/orders` card show each add-on as a `+ name` note under its pizza (`groupOrderItems` in `lib/orderItems.ts`). Dashboard Top pizzas already ignores non-pizza rows.
 
+### Catalogue sync to another database (`server/prisma/catalog-sync.ts`)
+* Local data never travels with a deploy: migrations carry the schema only, and the seed is not run on Railway (and never overwrites existing rows). To bring the local catalogue to production use the script instead; `prisma/catalog.json` is the exported snapshot (names, kinds, sizes, add-ons, no secrets or orders).
+* `tsx prisma/catalog-sync.ts export` rewrites the snapshot from `DATABASE_URL`; `... sync` is a **dry run** that prints what would change; `... sync --apply` writes in one transaction. Run it against production only with the user's go-ahead, with `DATABASE_URL` set to the Railway **public** URL for that one command.
+* It syncs by name and is additive: ingredient kind (existing ingredients only), size rows for pizzas that have none (the Medium price is the target's current menu price, so prices are kept), and missing Half & Half / Add-on items with recipes. It never changes existing prices, sizes, add-ons, stock, orders or users, and reports everything it skipped (e.g. pizzas whose name is not in the target). Re-running is a no-op.
+
 * **Prod after deploy:** `npm run migrate:deploy` applies the migration automatically; the seed is NOT run on prod, so create sizes and the "Half & Half" item in `/admin` (or run the idempotent seed deliberately).
 
 ### Implementation notes worth knowing
