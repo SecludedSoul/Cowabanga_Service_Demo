@@ -6,9 +6,13 @@ import type { MenuItem, Order, PaymentMethod, PizzaSize, StockWarning } from '@/
 
 /** What the cashier picked in the options window (size, and the two flavours for Half & Half). */
 export interface LineOptions {
-  size: PizzaSize;
+  /** Absent for a pizza that is not sold in sizes. */
+  size?: PizzaSize;
+  /** Price of the pizza itself (the chosen size), without add-ons. */
   price: number;
   halves?: [MenuItem, MenuItem];
+  /** Add-ons ticked for this pizza (ADD_ON menu items), one of each. */
+  addOns?: MenuItem[];
 }
 
 interface CartLine {
@@ -19,6 +23,10 @@ interface CartLine {
   halves: [MenuItem, MenuItem] | null;
   label: string;
   detail: string | null;
+  /** Add-on names, shown as "+ name" notes under the line. */
+  addOnNames: string[];
+  addOnIds: string[];
+  /** Pizza price + add-ons, per pizza (display only; the server re-prices). */
   unitPrice: number;
   quantity: number;
 }
@@ -36,7 +44,8 @@ export const useCartStore = defineStore('cart', () => {
   function add(menu: MenuItem, options?: LineOptions) {
     const halves = options?.halves ? ([...options.halves].sort((a, b) => a.name.localeCompare(b.name)) as [MenuItem, MenuItem]) : null;
     const size = options?.size ?? null;
-    const key = [menu.id, size ?? '', halves?.map((h) => h.id).join(',') ?? ''].join('|');
+    const addOns = [...(options?.addOns ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    const key = [menu.id, size ?? '', halves?.map((h) => h.id).join(',') ?? '', addOns.map((a) => a.id).join(',')].join('|');
     const existing = lines.value.find((l) => l.key === key);
     if (existing) {
       existing.quantity = Math.min(99, existing.quantity + 1);
@@ -49,7 +58,9 @@ export const useCartStore = defineStore('cart', () => {
       halves,
       label: halves ? `${halves[0].name} + ${halves[1].name}` : menu.name,
       detail: size ? `${halves ? `${menu.name} · ` : ''}${SIZE_LABEL[size]}` : null,
-      unitPrice: options?.price ?? menu.price,
+      addOnNames: addOns.map((a) => a.name),
+      addOnIds: addOns.map((a) => a.id),
+      unitPrice: (options?.price ?? menu.price) + addOns.reduce((sum, a) => sum + a.price, 0),
       quantity: 1,
     });
   }
@@ -77,6 +88,7 @@ export const useCartStore = defineStore('cart', () => {
             quantity: l.quantity,
             ...(l.size ? { size: l.size } : {}),
             ...(l.halves ? { halves: [l.halves[0].id, l.halves[1].id] } : {}),
+            ...(l.addOnIds.length ? { addOns: l.addOnIds } : {}),
           })),
           paymentMethod: paymentMethod.value,
           payNow: payNow.value,

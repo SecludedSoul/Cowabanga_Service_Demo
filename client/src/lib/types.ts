@@ -3,6 +3,19 @@ export type MenuCategory = 'SIGNATURE_PIZZA' | 'DRINK' | 'ADD_ON';
 export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED';
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'VOID';
 export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD' | 'DELIVERY';
+/** RAW bought ingredient · PREP made in-house · RESALE bought and sold as-is · SUPPLY consumables (no expiry). */
+export type IngredientType = 'RAW' | 'PREP' | 'RESALE' | 'SUPPLY';
+export const INGREDIENT_TYPES: IngredientType[] = ['RAW', 'PREP', 'RESALE', 'SUPPLY'];
+export const TYPE_LABEL: Record<IngredientType, string> = { RAW: 'Raw', PREP: 'Prep', RESALE: 'Resale', SUPPLY: 'Supplies' };
+export const TYPE_HINT: Record<IngredientType, string> = {
+  RAW: 'Bought ingredients: flour, cheese, basil, canned tomato',
+  PREP: 'Made in-house from raw: dough, sauces, dips',
+  RESALE: 'Bought and sold as-is: water, soda',
+  SUPPLY: 'Consumables, no expiry: sponges, bin bags, pizza boxes',
+};
+/** Supplies are adjusted by hand: no expiry date, never in a menu recipe. */
+export const tracksExpiry = (t: IngredientType) => t !== 'SUPPLY';
+
 export type PizzaSize = 'SMALL' | 'MEDIUM' | 'SLICE';
 
 export const PIZZA_SIZES: PizzaSize[] = ['SMALL', 'MEDIUM', 'SLICE'];
@@ -32,6 +45,8 @@ export interface MenuItem {
 export interface OrderItem {
   id: string;
   menuItemId: string;
+  /** Set on add-on rows: the id of the pizza line they were ticked for. */
+  parentItemId: string | null;
   name: string;
   size: PizzaSize | null;
   unitPrice: number;
@@ -97,6 +112,7 @@ export interface Ingredient {
   name: string;
   unit: string;
   defaultShelfLifeDays: number;
+  type: IngredientType;
   onHand: number;
   minStockThreshold: number;
 }
@@ -148,6 +164,7 @@ export interface AdminIngredient {
   minStockThreshold: number;
   defaultShelfLifeDays: number;
   alertBeforeExpiryDays: number;
+  type: IngredientType;
   isActive: boolean;
 }
 
@@ -155,9 +172,10 @@ export interface AdminBatch {
   id: string;
   batchCode: string;
   ingredientName: string;
+  type: IngredientType;
   unit: string;
   remainingQuantity: number;
-  expiresAt: string;
+  expiresAt: string | null; // null = no expiry (supplies)
 }
 
 export interface DashboardSummary {
@@ -176,6 +194,6 @@ export interface DashboardSummary {
   staff: { scheduled: number; clockedIn: number; verified: number; pending: number };
   paymentMix: Array<{ method: PaymentMethod; amount: number; orders: number }>;
   topPizzas: Array<{ name: string; quantity: number; revenue: number }>;
-  alerts: Array<{ ingredient: string; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }>;
+  alerts: Array<{ ingredient: string; type: IngredientType; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }>;
   feed: Array<{ id: string; action: string; title: string; detail: string; createdAt: string }>;
 }

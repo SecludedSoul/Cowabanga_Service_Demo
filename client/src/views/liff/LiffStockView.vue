@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import LiffShell from '@/components/liff/LiffShell.vue';
 import { api, ApiError } from '@/lib/api';
-import type { ExpiringBatch, Ingredient } from '@/lib/types';
+import { INGREDIENT_TYPES, TYPE_LABEL, tracksExpiry } from '@/lib/types';
+import type { ExpiringBatch, Ingredient, IngredientType } from '@/lib/types';
 
 type Mode = 'IN' | 'OUT';
 const WASTE_REASONS = [
@@ -27,10 +28,16 @@ const toast = ref<{ ok: boolean; text: string } | null>(null);
 let toastTimer: number | undefined;
 
 const selected = computed(() => ingredients.value.find((i) => i.id === selectedId.value) ?? null);
+const typeFilter = ref<IngredientType | 'ALL'>('ALL');
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase();
-  return q ? ingredients.value.filter((i) => i.name.toLowerCase().includes(q)) : ingredients.value;
+  const order = (t: IngredientType) => INGREDIENT_TYPES.indexOf(t);
+  return ingredients.value
+    .filter((i) => (typeFilter.value === 'ALL' || i.type === typeFilter.value) && (!q || i.name.toLowerCase().includes(q)))
+    .sort((a, b) => order(a.type) - order(b.type) || a.name.localeCompare(b.name));
 });
+// Supplies (sponges, bin bags, boxes) never expire, so receiving them needs no expiry date.
+const needsExpiry = computed(() => !selected.value || tracksExpiry(selected.value.type));
 // Big units (g/ml) step by 50 so the stepper is usable with a thumb.
 const step = computed(() => (selected.value && ['g', 'ml'].includes(selected.value.unit) ? 50 : 1));
 
@@ -43,7 +50,7 @@ const todayStr = bangkokDatePlus(0);
 watch(selected, (i) => {
   if (!i) return;
   quantity.value = step.value;
-  expiryDate.value = bangkokDatePlus(i.defaultShelfLifeDays); // sensible default from the ingredient's shelf life
+  expiryDate.value = tracksExpiry(i.type) ? bangkokDatePlus(i.defaultShelfLifeDays) : ''; // default from the ingredient's shelf life
 });
 
 function bump(dir: 1 | -1) {
@@ -71,7 +78,7 @@ async function load() {
 }
 
 const canSubmit = computed(
-  () => !!selected.value && Number(quantity.value) > 0 && (mode.value === 'OUT' || !!expiryDate.value) && !submitting.value,
+  () => !!selected.value && Number(quantity.value) > 0 && (mode.value === 'OUT' || !needsExpiry.value || !!expiryDate.value) && !submitting.value,
 );
 
 async function submit() {
@@ -79,7 +86,7 @@ async function submit() {
   submitting.value = true;
   try {
     if (mode.value === 'IN') {
-      await api('/stock/in', { body: { ingredientId: selected.value.id, quantity: Number(quantity.value), expiryDate: expiryDate.value } });
+      await api('/stock/in', { body: { ingredientId: selected.value.id, quantity: Number(quantity.value), ...(needsExpiry.value ? { expiryDate: expiryDate.value } : {}) } });
       showToast(true, `Received ${quantity.value} ${selected.value.unit} of ${selected.value.name}`);
     } else {
       await api('/stock/out', {
@@ -122,12 +129,26 @@ onMounted(load);
     <form class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-md" @submit.prevent="submit">
       <!-- Ingredient search + pick -->
       <div class="flex flex-col gap-gutter-xs">
-        <label for="ing-search" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Ingredient</label>
+        <label for="ing-search" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Item</label>
+        <div class="flex gap-gutter-xs overflow-x-auto pb-gutter-xs" role="tablist" aria-label="Kind of item">
+          <button
+            v-for="t in (['ALL', ...INGREDIENT_TYPES] as const)"
+            :key="t"
+            type="button"
+            role="tab"
+            :aria-selected="typeFilter === t"
+            class="min-h-[48px] px-gutter-md shrink-0 rounded-full font-label text-label-md transition-colors"
+            :class="typeFilter === t ? 'bg-brand-yellow text-on-brand-yellow' : 'bg-dark-surface border border-dark-outline-variant text-dark-on-surface-variant'"
+            @click="typeFilter = t"
+          >
+            {{ t === 'ALL' ? 'All' : TYPE_LABEL[t] }}
+          </button>
+        </div>
         <div class="relative">
           <span class="material-symbols-outlined absolute left-gutter-md top-1/2 -translate-y-1/2 text-dark-on-surface-variant" aria-hidden="true">search</span>
-          <input id="ing-search" v-model="search" type="search" placeholder="Search ingredient…" autocomplete="off" class="w-full min-h-[48px] pl-12 pr-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none" />
+          <input id="ing-search" v-model="search" type="search" placeholder="Search item…" autocomplete="off" class="w-full min-h-[48px] pl-12 pr-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none" />
         </div>
-        <ul class="max-h-44 overflow-y-auto flex flex-col gap-gutter-xs" role="listbox" aria-label="Ingredients">
+        <ul class="max-h-44 overflow-y-auto flex flex-col gap-gutter-xs" role="listbox" aria-label="Items">
           <li v-for="i in filtered" :key="i.id">
             <button
               type="button"
@@ -137,15 +158,18 @@ onMounted(load);
               :class="selectedId === i.id ? 'border-brand-yellow bg-dark-surface-container-high' : 'border-dark-outline-variant bg-dark-surface'"
               @click="selectedId = i.id"
             >
-              <span class="font-title text-title-md truncate">{{ i.name }}</span>
+              <span class="min-w-0 flex flex-col">
+                <span class="font-title text-title-md truncate">{{ i.name }}</span>
+                <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ TYPE_LABEL[i.type] }}</span>
+              </span>
               <span class="font-body text-body-sm text-dark-on-surface-variant tabular-nums shrink-0">{{ i.onHand }} {{ i.unit }}</span>
             </button>
           </li>
-          <li v-if="!filtered.length" class="text-dark-on-surface-variant font-body text-body-sm px-gutter-sm">No ingredient matches.</li>
+          <li v-if="!filtered.length" class="text-dark-on-surface-variant font-body text-body-sm px-gutter-sm">No item matches.</li>
         </ul>
       </div>
 
-      <div class="grid gap-gutter-md" :class="mode === 'IN' ? 'grid-cols-2' : 'grid-cols-1'">
+      <div class="grid gap-gutter-md" :class="mode === 'IN' && needsExpiry ? 'grid-cols-2' : 'grid-cols-1'">
         <div class="flex flex-col gap-gutter-xs">
           <label for="qty" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Quantity <span v-if="selected">({{ selected.unit }})</span></label>
           <div class="flex items-center gap-gutter-xs">
@@ -159,11 +183,13 @@ onMounted(load);
           </div>
         </div>
 
-        <div v-if="mode === 'IN'" class="flex flex-col gap-gutter-xs">
+        <div v-if="mode === 'IN' && needsExpiry" class="flex flex-col gap-gutter-xs">
           <label for="exp" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Expiry date</label>
           <input id="exp" v-model="expiryDate" type="date" :min="todayStr" required class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none tabular-nums [color-scheme:dark]" />
         </div>
       </div>
+
+      <p v-if="mode === 'IN' && selected && !needsExpiry" class="font-body text-body-sm text-dark-on-surface-variant">{{ selected.name }} is a supply item: no expiry date needed.</p>
 
       <template v-if="mode === 'OUT'">
         <div class="flex flex-col gap-gutter-xs">

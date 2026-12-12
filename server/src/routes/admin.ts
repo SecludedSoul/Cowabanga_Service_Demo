@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
+import { INGREDIENT_TYPES, TYPE_LABEL, usableInRecipe } from '../lib/stockTypes';
 import { requireRole, verifyToken } from '../middleware/auth';
 
 export const adminRouter = Router();
@@ -166,8 +167,10 @@ adminRouter.put('/menus/:id/recipe', async (req, res) => {
     const menu = await tx.menuItem.findUnique({ where: { id }, include: menuInclude });
     if (!menu) throw new HttpError(404, 'Menu item not found');
     if (menu.isHalfHalf) throw new HttpError(400, 'Half & Half has no recipe of its own: it uses the recipes of the two flavours the customer picks');
-    const known = await tx.ingredient.count({ where: { id: { in: items.map((i) => i.ingredientId) } } });
-    if (known !== items.length) throw new HttpError(400, 'Unknown ingredient in recipe');
+    const used = await tx.ingredient.findMany({ where: { id: { in: items.map((i) => i.ingredientId) } }, select: { name: true, type: true } });
+    if (used.length !== items.length) throw new HttpError(400, 'Unknown ingredient in recipe');
+    const notAllowed = used.find((i) => !usableInRecipe(i.type));
+    if (notAllowed) throw new HttpError(400, `"${notAllowed.name}" is a ${TYPE_LABEL[notAllowed.type].toLowerCase()} item and cannot be used in a recipe`);
 
     await tx.recipeItem.deleteMany({ where: { menuItemId: id } });
     await tx.recipeItem.createMany({
@@ -256,6 +259,7 @@ const ingredientDto = (i: Prisma.IngredientGetPayload<object>) => ({
   minStockThreshold: i.minStockThreshold.toNumber(),
   defaultShelfLifeDays: i.defaultShelfLifeDays,
   alertBeforeExpiryDays: i.alertBeforeExpiryDays,
+  type: i.type,
   isActive: i.isActive,
 });
 
@@ -270,6 +274,7 @@ const ingredientBody = z.object({
   minStockThreshold: z.number().min(0).max(1_000_000),
   defaultShelfLifeDays: z.number().int().min(1).max(3650),
   alertBeforeExpiryDays: z.number().int().min(0).max(365),
+  type: z.enum(INGREDIENT_TYPES).optional(), // omitted on create = RAW
   isActive: z.boolean().optional(),
 });
 
@@ -287,6 +292,12 @@ adminRouter.patch('/ingredients/:id', async (req, res) => {
   const updated = await prisma.$transaction(async (tx) => {
     const before = await tx.ingredient.findUnique({ where: { id } });
     if (!before) throw new HttpError(404, 'Ingredient not found');
+    if (b.type && b.type !== before.type && !usableInRecipe(b.type)) {
+      const inRecipes = await tx.recipeItem.findMany({ where: { ingredientId: id }, select: { menuItem: { select: { name: true } } } });
+      if (inRecipes.length > 0) {
+        throw new HttpError(409, `"${before.name}" is used in the recipe of: ${inRecipes.map((r) => r.menuItem.name).sort().join(', ')}. Remove it from those recipes before making it a ${TYPE_LABEL[b.type].toLowerCase()} item.`);
+      }
+    }
     const i = await tx.ingredient.update({
       where: { id },
       data: { ...b, minStockThreshold: b.minStockThreshold === undefined ? undefined : dec(b.minStockThreshold) },
@@ -339,7 +350,7 @@ adminRouter.delete('/ingredients/:id', async (req, res) => {
 adminRouter.get('/stock/batches', async (_req, res) => {
   const batches = await prisma.inventoryBatch.findMany({
     where: { status: 'ACTIVE' },
-    include: { ingredient: { select: { name: true, unit: true } } },
+    include: { ingredient: { select: { name: true, unit: true, type: true } } },
     orderBy: [{ ingredient: { name: 'asc' } }, { expiresAt: 'asc' }],
   });
   res.json({
@@ -347,9 +358,10 @@ adminRouter.get('/stock/batches', async (_req, res) => {
       id: b.id,
       batchCode: b.batchCode,
       ingredientName: b.ingredient.name,
+      type: b.ingredient.type,
       unit: b.ingredient.unit,
       remainingQuantity: b.remainingQuantity.toNumber(),
-      expiresAt: b.expiresAt,
+      expiresAt: b.expiresAt, // null = no expiry
     })),
   });
 });

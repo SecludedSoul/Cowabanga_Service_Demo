@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
 import { addDays, bangkokDateString, bangkokDaysUntil, bangkokInstant } from '../lib/time';
+import { tracksExpiry } from '../lib/stockTypes';
 import { requireRole, verifyToken } from '../middleware/auth';
 import { drainIngredientFifo } from '../services/fifo';
 
@@ -32,6 +33,7 @@ stockRouter.get('/ingredients', async (_req, res) => {
       name: i.name,
       unit: i.unit,
       defaultShelfLifeDays: i.defaultShelfLifeDays,
+      type: i.type,
       onHand: onHand.get(i.id) ?? 0,
       minStockThreshold: i.minStockThreshold.toNumber(),
     })),
@@ -42,42 +44,51 @@ stockRouter.get('/ingredients', async (_req, res) => {
 stockRouter.get('/expiring', async (_req, res) => {
   const horizon = bangkokInstant(addDays(bangkokDateString(), EXPIRY_WINDOW_DAYS), '23:59');
   const batches = await prisma.inventoryBatch.findMany({
-    where: { status: 'ACTIVE', remainingQuantity: { gt: 0 }, expiresAt: { lte: horizon } },
+    // Supplies never expire; their batches have no expiry date and are skipped here.
+    where: { status: 'ACTIVE', remainingQuantity: { gt: 0 }, expiresAt: { lte: horizon }, ingredient: { type: { not: 'SUPPLY' } } },
     include: { ingredient: { select: { name: true, unit: true } } },
     orderBy: { expiresAt: 'asc' },
   });
   const now = new Date();
   res.json({
-    batches: batches.map((b) => ({
-      id: b.id,
-      batchCode: b.batchCode,
-      ingredientName: b.ingredient.name,
-      unit: b.ingredient.unit,
-      remainingQuantity: b.remainingQuantity.toNumber(),
-      expiresAt: b.expiresAt,
-      daysLeft: bangkokDaysUntil(b.expiresAt, now), // 0 = today, <0 = overdue
-      expired: b.expiresAt < now,
-    })),
+    // `expiresAt: { lte }` already excludes null (no-expiry) batches; the filter narrows the type for TypeScript.
+    batches: batches.flatMap((b) =>
+      b.expiresAt
+        ? [
+            {
+              id: b.id,
+              batchCode: b.batchCode,
+              ingredientName: b.ingredient.name,
+              unit: b.ingredient.unit,
+              remainingQuantity: b.remainingQuantity.toNumber(),
+              expiresAt: b.expiresAt,
+              daysLeft: bangkokDaysUntil(b.expiresAt, now), // 0 = today, <0 = overdue
+              expired: b.expiresAt < now,
+            },
+          ]
+        : [],
+    ),
   });
 });
 
-// POST /api/stock/in — receive a batch with its expiry date
+// POST /api/stock/in — receive a batch with its expiry date (not needed for supplies)
 const stockInBody = z.object({
   ingredientId: z.string().uuid(),
   quantity: qty,
-  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 stockRouter.post('/in', async (req, res) => {
   const b = stockInBody.parse(req.body);
-  if (Number.isNaN(Date.parse(b.expiryDate))) throw new HttpError(400, 'Invalid expiry date');
-  if (b.expiryDate < bangkokDateString()) throw new HttpError(400, 'Expiry date is in the past');
-
   const ingredient = await prisma.ingredient.findUnique({ where: { id: b.ingredientId } });
   if (!ingredient?.isActive) throw new HttpError(404, 'Ingredient not found');
 
+  // Everything except supplies must carry an expiry date; a supply batch simply never expires.
+  if (!b.expiryDate && tracksExpiry(ingredient.type)) throw new HttpError(400, `${ingredient.name}: an expiry date is required`);
+  if (b.expiryDate && Number.isNaN(Date.parse(b.expiryDate))) throw new HttpError(400, 'Invalid expiry date');
+  if (b.expiryDate && b.expiryDate < bangkokDateString()) throw new HttpError(400, 'Expiry date is in the past');
   // Expires at the end of the printed day, Bangkok time.
-  const expiresAt = bangkokInstant(b.expiryDate, '23:59');
+  const expiresAt = !b.expiryDate || !tracksExpiry(ingredient.type) ? null : bangkokInstant(b.expiryDate, '23:59');
   const code = `${ingredient.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase()}-${bangkokDateString().replace(/-/g, '')}-${randomBytes(2).toString('hex').toUpperCase()}`;
 
   const batch = await prisma.$transaction(async (tx) => {
@@ -97,7 +108,7 @@ stockRouter.post('/in', async (req, res) => {
         batchId: created.id,
         type: 'STOCK_IN',
         quantityDelta: b.quantity,
-        reason: `Stock in (exp ${b.expiryDate})`,
+        reason: expiresAt ? `Stock in (exp ${b.expiryDate})` : 'Stock in (no expiry)',
         actorId: req.user!.id,
       },
     });

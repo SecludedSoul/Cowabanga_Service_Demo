@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import LiffShell from '@/components/liff/LiffShell.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
+import { groupOrderItems } from '@/lib/orderItems';
 import { elapsed } from '@/lib/format';
 import type { Order } from '@/lib/types';
 import { useOrdersStore } from '@/stores/orders';
@@ -85,7 +86,10 @@ onBeforeUnmount(() => {
       </div>
 
       <ul class="flex flex-col gap-gutter-xs border-y border-dark-outline-variant py-gutter-sm">
-        <li v-for="i in o.items" :key="i.id" class="font-title text-title-md">{{ i.quantity }}× {{ i.name }}</li>
+        <li v-for="g in groupOrderItems(o.items)" :key="g.item.id" class="font-title text-title-md">
+          {{ g.item.quantity }}× {{ g.item.name }}
+          <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md font-body text-body-md text-brand-yellow">+ {{ a.name }}</span>
+        </li>
       </ul>
 
       <button

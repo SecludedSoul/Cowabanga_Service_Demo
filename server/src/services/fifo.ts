@@ -37,7 +37,7 @@ export async function drainIngredientFifo(
     WHERE ingredient_id = ${p.ingredientId}
       AND status = 'ACTIVE'
       AND remaining_quantity > 0
-    ORDER BY expires_at ASC, received_at ASC
+    ORDER BY expires_at ASC NULLS LAST, received_at ASC
     FOR UPDATE`;
 
   let remainingNeed = p.quantity;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
 import { HttpError } from '../lib/http';
@@ -38,6 +39,7 @@ export function toOrderDto(o: OrderWithRelations) {
     items: o.items.map((i) => ({
       id: i.id,
       menuItemId: i.menuItemId,
+      parentItemId: i.parentItemId,
       name: i.menuNameSnapshot,
       size: i.size,
       unitPrice: i.unitPriceSnapshot.toNumber(),
@@ -78,6 +80,8 @@ export interface CreateOrderLineInput {
   size?: PizzaSize;
   /** Half & Half only: the two flavours (menu item ids). */
   halves?: [string, string];
+  /** Add-ons ticked for this pizza (menu items of category ADD_ON), one of each per pizza. */
+  addOns?: string[];
 }
 
 export interface CreateOrderInput {
@@ -94,6 +98,8 @@ interface PricedLine {
   /** Half & Half flavours, ordered by name so the same pair always gives the same line. */
   halves: [MenuWithSizes, MenuWithSizes] | null;
   unitPrice: Prisma.Decimal;
+  /** Ticked add-ons, ordered by name. Each becomes its own priced, stock-deducting row under this pizza. */
+  addOns: MenuWithSizes[];
   name: string;
   /** Per ordered unit: which menu item's recipe to deduct, and what fraction of it. */
   portions: Array<{ menuItemId: string; factor: Prisma.Decimal }>;
@@ -103,10 +109,26 @@ const HALF = new Prisma.Decimal(0.5);
 const activeSizeRow = (m: MenuWithSizes, size: PizzaSize) => m.sizes.find((s) => s.size === size && s.isActive);
 const isSized = (m: MenuWithSizes) => m.sizes.some((s) => s.isActive);
 
+/** Resolve the ticked add-ons of a pizza line: active ADD_ON items, no duplicates, pizzas only. */
+function resolveAddOns(line: CreateOrderLineInput, menu: MenuWithSizes, byId: Map<string, MenuWithSizes>): MenuWithSizes[] {
+  const ids = line.addOns ?? [];
+  if (ids.length === 0) return [];
+  if (menu.category !== 'SIGNATURE_PIZZA') throw new HttpError(400, `${menu.name} cannot have add-ons`);
+  if (new Set(ids).size !== ids.length) throw new HttpError(400, `${menu.name}: an add-on was chosen twice`);
+  return ids
+    .map((id) => {
+      const a = byId.get(id);
+      if (!a?.isActive || a.category !== 'ADD_ON') throw new HttpError(400, `${menu.name}: an add-on is unavailable`);
+      return a;
+    })
+    .sort((x, y) => x.name.localeCompare(y.name));
+}
+
 /** Validate one requested line against the catalogue and price it from the database. */
 function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>): PricedLine {
   const menu = byId.get(line.menuItemId);
   if (!menu?.isActive) throw new HttpError(400, 'One or more menu items are unavailable');
+  const addOns = resolveAddOns(line, menu, byId);
 
   if (menu.isHalfHalf) {
     if (!line.size) throw new HttpError(400, `${menu.name}: choose a size`);
@@ -128,6 +150,7 @@ function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>)
       menu,
       size: line.size,
       halves: [a.menu, b.menu],
+      addOns,
       unitPrice: row.price,
       name: `${menu.name} (${SIZE_LABEL[line.size]}): ${a.menu.name} + ${b.menu.name}`,
       portions: flavours.map((f) => ({ menuItemId: f.menu.id, factor: f.row.portionFactor.mul(HALF) })),
@@ -144,6 +167,7 @@ function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>)
       menu,
       size: line.size,
       halves: null,
+      addOns,
       unitPrice: row.price,
       name: `${menu.name} (${SIZE_LABEL[line.size]})`,
       portions: [{ menuItemId: menu.id, factor: row.portionFactor }],
@@ -151,7 +175,7 @@ function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>)
   }
 
   if (line.size) throw new HttpError(400, `${menu.name} is not sold in sizes`);
-  return { menu, size: null, halves: null, unitPrice: menu.price, name: menu.name, portions: [{ menuItemId: menu.id, factor: new Prisma.Decimal(1) }] };
+  return { menu, size: null, halves: null, addOns, unitPrice: menu.price, name: menu.name, portions: [{ menuItemId: menu.id, factor: new Prisma.Decimal(1) }] };
 }
 
 /**
@@ -163,25 +187,30 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   const merged = new Map<string, CreateOrderLineInput>();
   for (const line of input.items) {
     const halves = line.halves ? ([...line.halves].sort() as [string, string]) : undefined;
-    const key = `${line.menuItemId}|${line.size ?? ''}|${halves?.join(',') ?? ''}`;
+    const addOns = line.addOns?.length ? [...line.addOns].sort() : undefined;
+    const key = `${line.menuItemId}|${line.size ?? ''}|${halves?.join(',') ?? ''}|${addOns?.join(',') ?? ''}`;
     const existing = merged.get(key);
     if (existing) existing.quantity += line.quantity;
-    else merged.set(key, { ...line, halves });
+    else merged.set(key, { ...line, halves, addOns });
   }
 
   const ids = new Set<string>();
   for (const l of merged.values()) {
     ids.add(l.menuItemId);
     l.halves?.forEach((id) => ids.add(id));
+    l.addOns?.forEach((id) => ids.add(id));
   }
   const menuRows = await prisma.menuItem.findMany({ where: { id: { in: [...ids] } }, include: { sizes: true } });
   const byId = new Map(menuRows.map((m) => [m.id, m]));
 
   const lines = [...merged.values()].map((l) => {
     const priced = priceLine(l, byId);
-    return { ...priced, quantity: l.quantity, lineTotal: priced.unitPrice.mul(l.quantity) };
+    // Explicit id so the add-on rows can point at their pizza row.
+    return { ...priced, id: randomUUID(), quantity: l.quantity, lineTotal: priced.unitPrice.mul(l.quantity) };
   });
-  const subtotal = lines.reduce((sum, l) => sum.add(l.lineTotal), new Prisma.Decimal(0));
+  // Add-ons are charged per pizza: quantity x price, on top of the pizza line.
+  const addOnTotal = (l: (typeof lines)[number]) => l.addOns.reduce((s, a) => s.add(a.price.mul(l.quantity)), new Prisma.Decimal(0));
+  const subtotal = lines.reduce((sum, l) => sum.add(l.lineTotal).add(addOnTotal(l)), new Prisma.Decimal(0));
 
   // orderNumber has a unique index; if two cashiers collide, retry with a fresh number.
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -198,6 +227,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
             cashierId,
             items: {
               create: lines.map((l) => ({
+                id: l.id,
                 menuItemId: l.menu.id,
                 menuNameSnapshot: l.name,
                 unitPriceSnapshot: l.unitPrice,
@@ -210,11 +240,29 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
             },
           },
         });
+        // Add-ons: one row per ticked add-on, under the pizza it was ticked for (the pizza rows exist by now).
+        const addOnRows = lines.flatMap((l) =>
+          l.addOns.map((a) => ({
+            orderId: order.id,
+            parentItemId: l.id,
+            menuItemId: a.id,
+            menuNameSnapshot: a.name,
+            unitPriceSnapshot: a.price,
+            quantity: l.quantity,
+            lineTotal: a.price.mul(l.quantity),
+          })),
+        );
+        if (addOnRows.length) await tx.orderItem.createMany({ data: addOnRows });
+
         const stockWarnings = await deductStockFifo(tx, {
           orderId: order.id,
           actorId: cashierId,
           // Fractional quantities: size portion factor, or half of each flavour's recipe for Half & Half.
-          items: lines.flatMap((l) => l.portions.map((p) => ({ menuItemId: p.menuItemId, quantity: p.factor.mul(l.quantity) }))),
+          items: lines.flatMap((l) => [
+            ...l.portions.map((p) => ({ menuItemId: p.menuItemId, quantity: p.factor.mul(l.quantity) })),
+            // An add-on is a whole item (never scaled by the pizza's size): its own recipe x pizzas.
+            ...l.addOns.map((a) => ({ menuItemId: a.id, quantity: l.quantity })),
+          ]),
         });
         return { orderId: order.id, warnings: stockWarnings };
       });

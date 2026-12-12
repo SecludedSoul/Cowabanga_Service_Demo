@@ -7,6 +7,7 @@ import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
+import { groupOrderItems } from '@/lib/orderItems';
 import { HALF_HALF_SIZES } from '@/lib/types';
 import type { MenuCategory, MenuItem, Order, PaymentMethod } from '@/lib/types';
 import type { LineOptions } from '@/stores/cart';
@@ -25,11 +26,12 @@ const categories: Array<{ key: 'ALL' | MenuCategory; label: string }> = [
   { key: 'ALL', label: 'All' },
   { key: 'SIGNATURE_PIZZA', label: 'Signature Pizzas' },
   { key: 'DRINK', label: 'Drinks' },
-  { key: 'ADD_ON', label: 'Add-ons' },
 ];
 const activeCategory = ref<'ALL' | MenuCategory>('ALL');
+// Add-ons are not sold on their own: they are ticked in the pizza options window.
+const addOnItems = computed(() => menu.items.filter((m) => m.category === 'ADD_ON'));
 const visibleMenu = computed(() =>
-  activeCategory.value === 'ALL' ? menu.items : menu.items.filter((m) => m.category === activeCategory.value),
+  menu.items.filter((m) => m.category !== 'ADD_ON' && (activeCategory.value === 'ALL' || m.category === activeCategory.value)),
 );
 
 const methods: Array<{ key: PaymentMethod; label: string }> = [
@@ -63,8 +65,8 @@ function pick(m: MenuItem) {
       return;
     }
     optionsFor.value = m;
-  } else if (m.sizes.length > 1) {
-    optionsFor.value = m;
+  } else if (m.sizes.length > 1 || (m.category === 'SIGNATURE_PIZZA' && addOnItems.value.length > 0)) {
+    optionsFor.value = m; // choose size and/or add-ons
   } else if (m.sizes.length === 1) {
     cart.add(m, { size: m.sizes[0].size, price: m.sizes[0].price });
   } else {
@@ -214,6 +216,7 @@ onBeforeUnmount(() => {
               <div class="flex flex-col min-w-0">
                 <span class="font-label text-label-lg truncate">{{ l.label }}</span>
                 <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ l.detail }}</span>
+                <span v-for="n in l.addOnNames" :key="n" class="font-body text-body-sm text-brand-yellow truncate">+ {{ n }}</span>
                 <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
               </div>
               <div class="flex items-center gap-gutter-xs shrink-0">
@@ -288,7 +291,7 @@ onBeforeUnmount(() => {
       </aside>
     </main>
 
-    <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" @close="optionsFor = null" @confirm="onOptions" />
+    <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" :add-ons="addOnItems" @close="optionsFor = null" @confirm="onOptions" />
 
     <!-- Active orders drawer -->
     <div v-if="drawerOpen" class="fixed inset-0 z-40 flex justify-end">
@@ -315,7 +318,10 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <ul class="text-body-md text-dark-on-surface-variant">
-              <li v-for="i in o.items" :key="i.id">{{ i.quantity }}× {{ i.name }}</li>
+              <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
+                {{ g.item.quantity }}× {{ g.item.name }}
+                <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
+              </li>
             </ul>
             <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
               <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ o.paymentMethod }}</span>
