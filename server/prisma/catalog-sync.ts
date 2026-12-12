@@ -14,9 +14,10 @@
  * and never prints DATABASE_URL. Test rows (name starting "ZZ ") are skipped.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PrismaClient, Prisma, IngredientType, MenuCategory, PizzaSize } from '@prisma/client';
 
-const FILE = new URL('./catalog.json', import.meta.url);
+const FILE = join(__dirname, 'catalog.json');
 const prisma = new PrismaClient();
 const isTest = (name: string) => name.startsWith('ZZ ');
 
