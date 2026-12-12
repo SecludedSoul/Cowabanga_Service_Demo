@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, MenuCategory, PizzaSize, ShiftDuty, StockTxType } from '@prisma/client';
+import { PrismaClient, UserRole, MenuCategory, IngredientType, PizzaSize, ShiftDuty, StockTxType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -80,16 +80,27 @@ async function main() {
   });
 
   // 2. Seed Ingredients (พร้อม Shelf-Life และเกณฑ์แจ้งเตือน)
+  // type: RAW = bought ingredient, PREP = made in-house from RAW (dough, sauces, dips),
+  //       RESALE = bought and sold as-is, SUPPLY = consumables (no expiry, never in a recipe).
+  const { RAW, PREP, RESALE, SUPPLY } = IngredientType;
   const ingredientData = [
-    { name: '72h Sourdough Ball', unit: 'ball', minStockThreshold: 20, defaultShelfLifeDays: 3, alertBeforeExpiryDays: 1 },
-    { name: 'San Marzano Tomato Sauce', unit: 'g', minStockThreshold: 2000, defaultShelfLifeDays: 5, alertBeforeExpiryDays: 2 },
-    { name: 'Fior di Latte Mozzarella', unit: 'g', minStockThreshold: 1500, defaultShelfLifeDays: 4, alertBeforeExpiryDays: 2 },
-    { name: 'Pepperoni Slices', unit: 'g', minStockThreshold: 800, defaultShelfLifeDays: 14, alertBeforeExpiryDays: 3 },
-    { name: 'Spicy Basil Chicken Mix', unit: 'g', minStockThreshold: 600, defaultShelfLifeDays: 2, alertBeforeExpiryDays: 1 },
-    { name: 'Smoked Ham & Pineapple', unit: 'g', minStockThreshold: 600, defaultShelfLifeDays: 4, alertBeforeExpiryDays: 2 },
-    { name: 'Fresh Basil & Roasted Veggies', unit: 'g', minStockThreshold: 400, defaultShelfLifeDays: 3, alertBeforeExpiryDays: 1 },
-    { name: 'Yuzu Craft Soda Bottle', unit: 'bottle', minStockThreshold: 12, defaultShelfLifeDays: 90, alertBeforeExpiryDays: 14 },
-    { name: 'Spicy Honey Sauce', unit: 'g', minStockThreshold: 300, defaultShelfLifeDays: 30, alertBeforeExpiryDays: 5 },
+    { name: '72h Sourdough Ball', unit: 'ball', minStockThreshold: 20, defaultShelfLifeDays: 3, alertBeforeExpiryDays: 1, type: PREP },
+    { name: 'San Marzano Tomato Sauce', unit: 'g', minStockThreshold: 2000, defaultShelfLifeDays: 5, alertBeforeExpiryDays: 2, type: PREP },
+    { name: 'Fior di Latte Mozzarella', unit: 'g', minStockThreshold: 1500, defaultShelfLifeDays: 4, alertBeforeExpiryDays: 2, type: RAW },
+    { name: 'Pepperoni Slices', unit: 'g', minStockThreshold: 800, defaultShelfLifeDays: 14, alertBeforeExpiryDays: 3, type: RAW },
+    { name: 'Spicy Basil Chicken Mix', unit: 'g', minStockThreshold: 600, defaultShelfLifeDays: 2, alertBeforeExpiryDays: 1, type: PREP },
+    { name: 'Smoked Ham & Pineapple', unit: 'g', minStockThreshold: 600, defaultShelfLifeDays: 4, alertBeforeExpiryDays: 2, type: RAW },
+    { name: 'Fresh Basil & Roasted Veggies', unit: 'g', minStockThreshold: 400, defaultShelfLifeDays: 3, alertBeforeExpiryDays: 1, type: RAW },
+    { name: 'Yuzu Craft Soda Bottle', unit: 'bottle', minStockThreshold: 12, defaultShelfLifeDays: 90, alertBeforeExpiryDays: 14, type: RESALE },
+    { name: 'Spicy Honey Sauce', unit: 'g', minStockThreshold: 300, defaultShelfLifeDays: 30, alertBeforeExpiryDays: 5, type: PREP },
+    // One example of each kind of real-world item, so every tab in /admin has something in it. Not used by any recipe yet:
+    // flour and tomato cans are the inputs of the PREP items above (production batches are a planned next step).
+    { name: '00 Flour', unit: 'kg', minStockThreshold: 10, defaultShelfLifeDays: 180, alertBeforeExpiryDays: 14, type: RAW },
+    { name: 'San Marzano Tomato Can', unit: 'can', minStockThreshold: 12, defaultShelfLifeDays: 365, alertBeforeExpiryDays: 30, type: RAW },
+    { name: 'Drinking Water Bottle', unit: 'bottle', minStockThreshold: 24, defaultShelfLifeDays: 365, alertBeforeExpiryDays: 30, type: RESALE },
+    { name: 'Pizza Box (Medium)', unit: 'pcs', minStockThreshold: 30, defaultShelfLifeDays: 3650, alertBeforeExpiryDays: 0, type: SUPPLY },
+    { name: 'Trash Bag', unit: 'pcs', minStockThreshold: 20, defaultShelfLifeDays: 3650, alertBeforeExpiryDays: 0, type: SUPPLY },
+    { name: 'Dish Sponge', unit: 'pcs', minStockThreshold: 6, defaultShelfLifeDays: 3650, alertBeforeExpiryDays: 0, type: SUPPLY },
   ];
 
   const ingredients: Record<string, string> = {};
@@ -113,6 +124,7 @@ async function main() {
     { name: 'Pizza GG', category: MenuCategory.SIGNATURE_PIZZA, price: 340, description: 'Meatless garden greens & roasted vegetables' },
     { name: 'Yuzu Craft Soda', category: MenuCategory.DRINK, price: 85, description: 'Chilled craft yuzu sparkling soda' },
     { name: 'Spicy Honey Dip', category: MenuCategory.ADD_ON, price: 45, description: 'House-infused chili honey dipping cup' },
+    { name: 'Drinking Water', category: MenuCategory.DRINK, price: 20, description: 'Chilled drinking water, 600 ml' },
   ];
 
   const menus: Record<string, string> = {};
@@ -205,6 +217,7 @@ async function main() {
 
     ['Yuzu Craft Soda', 'Yuzu Craft Soda Bottle', 1],
     ['Spicy Honey Dip', 'Spicy Honey Sauce', 30],
+    ['Drinking Water', 'Drinking Water Bottle', 1], // RESALE: sold as-is, 1 bottle per sale
   ];
 
   for (const [menuName, ingName, qty] of recipeMappings) {
@@ -225,45 +238,51 @@ async function main() {
   }
 
   // 5. Seed Initial Inventory Batches (ใส่ล็อตใกล้หมดอายุไว้โชว์ Alert บน Dashboard/LIFF)
-  const batchCount = await prisma.inventoryBatch.count();
-  if (batchCount === 0) {
-    const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  //    Per ingredient and only when it has no batch yet, so re-running never duplicates stock.
+  //    expDays null = never expires (supplies).
+  const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
-    const starterBatches = [
-      { ing: '72h Sourdough Ball', code: 'DOUGH-DEMO-01', qty: 45, expDays: 1 }, // Expiring Soon
-      { ing: 'San Marzano Tomato Sauce', code: 'SAUCE-DEMO-01', qty: 5000, expDays: 4 },
-      { ing: 'Fior di Latte Mozzarella', code: 'MOZZ-DEMO-01', qty: 1200, expDays: 1 }, // Low Stock + Expiring Soon
-      { ing: 'Pepperoni Slices', code: 'PEPP-DEMO-01', qty: 2500, expDays: 10 },
-      { ing: 'Spicy Basil Chicken Mix', code: 'CHICK-DEMO-01', qty: 900, expDays: 1 }, // Expiring Soon
-      { ing: 'Smoked Ham & Pineapple', code: 'HAM-DEMO-01', qty: 1500, expDays: 3 },
-      { ing: 'Fresh Basil & Roasted Veggies', code: 'VEG-DEMO-01', qty: 350, expDays: 1 }, // Low Stock + Expiring Soon
-      { ing: 'Yuzu Craft Soda Bottle', code: 'YUZU-DEMO-01', qty: 36, expDays: 60 },
-      { ing: 'Spicy Honey Sauce', code: 'HONEY-DEMO-01', qty: 800, expDays: 20 },
-    ];
+  const starterBatches: Array<{ ing: string; code: string; qty: number; expDays: number | null }> = [
+    { ing: '72h Sourdough Ball', code: 'DOUGH-DEMO-01', qty: 45, expDays: 1 }, // Expiring Soon
+    { ing: 'San Marzano Tomato Sauce', code: 'SAUCE-DEMO-01', qty: 5000, expDays: 4 },
+    { ing: 'Fior di Latte Mozzarella', code: 'MOZZ-DEMO-01', qty: 1200, expDays: 1 }, // Low Stock + Expiring Soon
+    { ing: 'Pepperoni Slices', code: 'PEPP-DEMO-01', qty: 2500, expDays: 10 },
+    { ing: 'Spicy Basil Chicken Mix', code: 'CHICK-DEMO-01', qty: 900, expDays: 1 }, // Expiring Soon
+    { ing: 'Smoked Ham & Pineapple', code: 'HAM-DEMO-01', qty: 1500, expDays: 3 },
+    { ing: 'Fresh Basil & Roasted Veggies', code: 'VEG-DEMO-01', qty: 350, expDays: 1 }, // Low Stock + Expiring Soon
+    { ing: 'Yuzu Craft Soda Bottle', code: 'YUZU-DEMO-01', qty: 36, expDays: 60 },
+    { ing: 'Spicy Honey Sauce', code: 'HONEY-DEMO-01', qty: 800, expDays: 20 },
+    { ing: '00 Flour', code: 'FLOUR-DEMO-01', qty: 25, expDays: 120 },
+    { ing: 'San Marzano Tomato Can', code: 'TOMCAN-DEMO-01', qty: 24, expDays: 300 },
+    { ing: 'Drinking Water Bottle', code: 'WATER-DEMO-01', qty: 48, expDays: 200 },
+    { ing: 'Pizza Box (Medium)', code: 'BOX-DEMO-01', qty: 60, expDays: null },
+    { ing: 'Trash Bag', code: 'BAG-DEMO-01', qty: 50, expDays: null },
+    { ing: 'Dish Sponge', code: 'SPONGE-DEMO-01', qty: 4, expDays: null }, // Low Stock (supplies tab)
+  ];
 
-    for (const b of starterBatches) {
-      const batch = await prisma.inventoryBatch.create({
-        data: {
-          ingredientId: ingredients[b.ing],
-          batchCode: b.code,
-          initialQuantity: b.qty,
-          remainingQuantity: b.qty,
-          expiresAt: daysFromNow(b.expDays),
-          receivedById: admin.id,
-        },
-      });
+  for (const b of starterBatches) {
+    if ((await prisma.inventoryBatch.count({ where: { ingredientId: ingredients[b.ing] } })) > 0) continue;
+    const batch = await prisma.inventoryBatch.create({
+      data: {
+        ingredientId: ingredients[b.ing],
+        batchCode: b.code,
+        initialQuantity: b.qty,
+        remainingQuantity: b.qty,
+        expiresAt: b.expDays === null ? null : daysFromNow(b.expDays),
+        receivedById: admin.id,
+      },
+    });
 
-      await prisma.stockTransaction.create({
-        data: {
-          ingredientId: ingredients[b.ing],
-          batchId: batch.id,
-          type: StockTxType.STOCK_IN,
-          quantityDelta: b.qty,
-          reason: 'Initial demo stock seed',
-          actorId: admin.id,
-        },
-      });
-    }
+    await prisma.stockTransaction.create({
+      data: {
+        ingredientId: ingredients[b.ing],
+        batchId: batch.id,
+        type: StockTxType.STOCK_IN,
+        quantityDelta: b.qty,
+        reason: 'Initial demo stock seed',
+        actorId: admin.id,
+      },
+    });
   }
 
   // 6. Seed this week's shifts (Asia/Bangkok calendar). shifts.shift_date is a DATE holding the

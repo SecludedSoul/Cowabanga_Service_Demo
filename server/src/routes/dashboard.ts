@@ -1,8 +1,10 @@
+import type { IngredientType } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toCsv } from '../lib/csv';
 import { prisma } from '../lib/prisma';
 import { bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDateValue } from '../lib/time';
+import { tracksExpiry } from '../lib/stockTypes';
 import { requireRole, verifyToken } from '../middleware/auth';
 
 export const dashboardRouter = Router();
@@ -85,17 +87,18 @@ dashboardRouter.get('/summary', async (_req, res) => {
   }));
 
   // --- inventory alerts: low stock (on hand < threshold) and expiring (within the ingredient's alert window)
-  const alerts: Array<{ ingredient: string; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }> = [];
+  const alerts: Array<{ ingredient: string; type: IngredientType; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }> = [];
   for (const ing of ingredients) {
     const onHand = ing.batches.reduce((s, b) => s + b.remainingQuantity.toNumber(), 0);
     const threshold = ing.minStockThreshold.toNumber();
-    const soonest = ing.batches[0];
-    const daysLeft = soonest ? bangkokDaysUntil(soonest.expiresAt, now) : null;
+    // Supplies never expire; batches without an expiry date are ignored (they sort last).
+    const soonest = tracksExpiry(ing.type) ? ing.batches.find((b) => b.expiresAt) : undefined;
+    const daysLeft = soonest?.expiresAt ? bangkokDaysUntil(soonest.expiresAt, now) : null;
     if (daysLeft !== null && daysLeft <= ing.alertBeforeExpiryDays) {
-      alerts.push({ ingredient: ing.name, unit: ing.unit, onHand, threshold, kind: 'EXPIRING', daysLeft });
+      alerts.push({ ingredient: ing.name, type: ing.type, unit: ing.unit, onHand, threshold, kind: 'EXPIRING', daysLeft });
     }
     if (onHand < threshold) {
-      alerts.push({ ingredient: ing.name, unit: ing.unit, onHand, threshold, kind: 'LOW_STOCK', daysLeft });
+      alerts.push({ ingredient: ing.name, type: ing.type, unit: ing.unit, onHand, threshold, kind: 'LOW_STOCK', daysLeft });
     }
   }
   alerts.sort((a, b) => (a.kind === b.kind ? a.ingredient.localeCompare(b.ingredient) : a.kind === 'EXPIRING' ? -1 : 1));

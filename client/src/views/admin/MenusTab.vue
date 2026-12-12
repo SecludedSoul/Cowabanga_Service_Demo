@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { api, ApiError } from '@/lib/api';
 import { formatTHB } from '@/lib/format';
-import { HALF_HALF_SIZES, PIZZA_SIZES, SIZE_LABEL } from '@/lib/types';
+import { HALF_HALF_SIZES, PIZZA_SIZES, SIZE_LABEL, TYPE_LABEL, tracksExpiry } from '@/lib/types';
 import type { AdminIngredient, AdminMenu, AdminRecipeLine, PizzaSize } from '@/lib/types';
 import MenuModal from './MenuModal.vue';
 
@@ -24,7 +24,8 @@ const dirty = computed(
     JSON.stringify(draft.value.map((r) => [r.ingredientId, Number(r.quantityRequired)])) !==
     JSON.stringify((selected.value?.recipe ?? []).map((r) => [r.ingredientId, r.quantityRequired])),
 );
-const available = computed(() => ingredients.value.filter((i) => i.isActive && !draft.value.some((r) => r.ingredientId === i.id)));
+// Supplies (sponges, bin bags, boxes) are adjusted by hand and never part of a recipe; the API refuses them too.
+const available = computed(() => ingredients.value.filter((i) => i.isActive && tracksExpiry(i.type) && !draft.value.some((r) => r.ingredientId === i.id)));
 
 const say = (ok: boolean, text: string) => {
   toast.value = { ok, text };
@@ -246,7 +247,7 @@ onMounted(load);
         <div class="flex gap-gutter-sm">
           <select v-model="addId" aria-label="Ingredient to add" class="flex-1 min-h-[44px] px-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow outline-none">
             <option value="">Map another ingredient…</option>
-            <option v-for="i in available" :key="i.id" :value="i.id">{{ i.name }} ({{ i.unit }})</option>
+            <option v-for="i in available" :key="i.id" :value="i.id">{{ i.name }} ({{ i.unit }}) · {{ TYPE_LABEL[i.type] }}</option>
           </select>
           <button type="button" :disabled="!addId" class="min-h-[44px] px-gutter-md rounded-full border border-dark-outline-variant font-label text-label-md disabled:opacity-40" @click="addIngredient">Add</button>
         </div>

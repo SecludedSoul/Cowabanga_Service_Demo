@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api, ApiError } from '@/lib/api';
+import { TYPE_LABEL } from '@/lib/types';
 import type { AdminBatch } from '@/lib/types';
 
 const batches = ref<AdminBatch[]>([]);
@@ -62,10 +63,10 @@ onMounted(load);
         <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Ingredient</th><th class="pb-gutter-sm">Batch</th><th class="pb-gutter-sm text-right">On record</th><th class="pb-gutter-sm text-right">Expires</th></tr></thead>
         <tbody>
           <tr v-for="b in batches" :key="b.id" tabindex="0" class="border-b border-dark-outline-variant cursor-pointer" :class="b.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" @click="pick(b)" @keydown.enter="pick(b)">
-            <td class="py-gutter-sm pr-gutter-sm font-title text-title-md" :class="b.id === selectedId ? 'text-brand-yellow' : ''">{{ b.ingredientName }}</td>
+            <td class="py-gutter-sm pr-gutter-sm font-title text-title-md" :class="b.id === selectedId ? 'text-brand-yellow' : ''">{{ b.ingredientName }} <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ TYPE_LABEL[b.type] }}</span></td>
             <td class="py-gutter-sm pr-gutter-sm font-body text-body-sm text-dark-on-surface-variant tabular-nums">{{ b.batchCode }}</td>
             <td class="py-gutter-sm pr-gutter-sm text-right font-title text-title-md tabular-nums">{{ b.remainingQuantity }} {{ b.unit }}</td>
-            <td class="py-gutter-sm text-right font-body text-body-sm text-dark-on-surface-variant tabular-nums">{{ exp(b.expiresAt) }}</td>
+            <td class="py-gutter-sm text-right font-body text-body-sm text-dark-on-surface-variant tabular-nums">{{ b.expiresAt ? exp(b.expiresAt) : 'No expiry' }}</td>
           </tr>
         </tbody>
       </table>

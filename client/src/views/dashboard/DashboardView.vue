@@ -4,6 +4,7 @@ import DesktopShell from '@/components/DesktopShell.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { api, ApiError } from '@/lib/api';
 import { formatTHB, formatTHBLong } from '@/lib/format';
+import { TYPE_LABEL } from '@/lib/types';
 import type { DashboardSummary } from '@/lib/types';
 import PaymentMixChart from './PaymentMixChart.vue';
 
@@ -151,7 +152,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
             </thead>
             <tbody>
               <tr v-for="a in data.alerts" :key="a.ingredient + a.kind" class="border-t border-dark-outline-variant">
-                <td class="py-gutter-sm font-title text-title-md pr-gutter-sm">{{ a.ingredient }}</td>
+                <td class="py-gutter-sm font-title text-title-md pr-gutter-sm">{{ a.ingredient }} <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ TYPE_LABEL[a.type] }}</span></td>
                 <td class="py-gutter-sm font-body text-body-sm text-dark-on-surface-variant tabular-nums">
                   <template v-if="a.kind === 'EXPIRING'">{{ a.onHand }} {{ a.unit }} · {{ a.daysLeft! <= 0 ? 'expires today' : a.daysLeft === 1 ? 'exp tomorrow' : `exp in ${a.daysLeft} days` }}</template>
                   <template v-else>{{ a.onHand }} {{ a.unit }} left (min {{ a.threshold }})</template>
