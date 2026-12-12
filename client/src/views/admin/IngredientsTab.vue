@@ -49,6 +49,22 @@ async function save(r: AdminIngredient) {
     busy.value = null;
   }
 }
+async function remove(r: AdminIngredient) {
+  if (!window.confirm(`Delete ingredient "${r.name}"?\n\nThis cannot be undone. Ingredients used in a recipe or with stock history cannot be deleted; untick Active for those.`)) return;
+  busy.value = r.id;
+  error.value = '';
+  ok.value = '';
+  try {
+    await api(`/admin/ingredients/${r.id}`, { method: 'DELETE' });
+    rows.value = rows.value.filter((x) => x.id !== r.id);
+    delete original.value[r.id];
+    ok.value = `${r.name} deleted`;
+  } catch (e) {
+    error.value = msg(e);
+  } finally {
+    busy.value = null;
+  }
+}
 async function create() {
   error.value = '';
   ok.value = '';
@@ -80,7 +96,10 @@ onMounted(load);
           <td class="py-gutter-sm pr-gutter-sm text-right"><input v-model.number="r.defaultShelfLifeDays" type="number" min="1" step="1" :aria-label="`${r.name} shelf life`" :class="num" /></td>
           <td class="py-gutter-sm pr-gutter-sm text-right"><input v-model.number="r.alertBeforeExpiryDays" type="number" min="0" step="1" :aria-label="`${r.name} alert days`" :class="num" /></td>
           <td class="py-gutter-sm text-center"><input v-model="r.isActive" type="checkbox" :aria-label="`${r.name} active`" class="w-5 h-5 accent-[#FFD000]" /></td>
-          <td class="py-gutter-sm text-right"><button type="button" :disabled="!dirty(r) || busy === r.id" class="min-h-[40px] px-gutter-md rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-sm disabled:opacity-30" @click="save(r)">Save</button></td>
+          <td class="py-gutter-sm text-right whitespace-nowrap">
+            <button type="button" :disabled="!dirty(r) || busy === r.id" class="min-h-[40px] px-gutter-md rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-sm disabled:opacity-30" @click="save(r)">Save</button>
+            <button type="button" :disabled="busy === r.id" :aria-label="`Delete ${r.name}`" title="Delete" class="ml-gutter-xs w-10 h-10 rounded-full inline-flex items-center justify-center align-middle text-dark-on-surface-variant hover:text-danger hover:bg-dark-surface-container-highest disabled:opacity-40" @click="remove(r)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+          </td>
         </tr>
       </tbody>
     </table>

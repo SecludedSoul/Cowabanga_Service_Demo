@@ -1,23 +1,32 @@
 # AGENTS.md — Cowabunga Bangkok Service (Demo)
 
-> **References:** Read `docs/URS.md` for business flows, `DESIGN_AGENT.md` (or `docs/DESIGN_AGENT.md`) for visual tokens, and `server/prisma/schema.prisma` for the 11-table database schema before implementing any feature. Keep this Demo strictly within scope.
+> **References:** Read `docs/URS.md` for business flows, `DESIGN_AGENT.md` (or `docs/DESIGN_AGENT.md`) for visual tokens, and `server/prisma/schema.prisma` for the 12-table database schema before implementing any feature. Keep this Demo strictly within scope.
 
 ## 0. Current Project Status (Handoff State)
 
 *Last updated: 2026-12-12.*
 
 * **Phases 1–3 are BUILT and DEPLOYED (demo-grade).** GitHub repo: `SecludedSoul/Cowabanga_Service_Demo` (branch `main`). Railway auto-deploys on every push to `main` (Git Deploy). Railway project = 1 web service (Express serves `client/dist`) + 1 **new, separate** Postgres (not the original demo DB). The production DB has been migrated (pre-deploy) and seeded (`6` users, `9` menus, `21` shifts, 0 orders). Deploy settings and the checklist are in `DEPLOY.md`.
-* **Prisma v6 (DONE & LOCKED):** `prisma@6.19.3` (now in `server/` **dependencies**, so the pre-deploy migrate works in production) and `@prisma/client@6`. 11 tables, one migration (`20261211204318_init`).
+* **Prisma v6 (DONE & LOCKED):** `prisma@6.19.3` (now in `server/` **dependencies**, so the pre-deploy migrate works in production) and `@prisma/client@6`. 12 tables, three migrations: `20261211204318_init`, `20261212053239_add_pizza_sizes_half_half` (adds `menu_item_sizes`, `menu_items.is_half_half`, `order_items.size/half_a/half_b`) and `20261212055725_add_delivery_payment_method` (`PaymentMethod` gains `DELIVERY`). Both new migrations are additive only and **not yet deployed to Railway**.
 * **CRITICAL CONSTRAINTS FOR AGENT:**
   * **DO NOT** upgrade `prisma` or `@prisma/client` to v7. (`npm audit` reports 4 high advisories in Prisma's CLI chain; the only fix is v7. Accepted for the demo.)
   * **DO NOT** create `prisma.config.ts` (keep env loading via `.env` and seed via `package.json`).
-  * **DO NOT** alter `server/prisma/schema.prisma` unless explicitly requested by the user.
+  * **DO NOT** alter `server/prisma/schema.prisma` unless explicitly requested by the user. (The user explicitly approved the pizza sizes / Half & Half change on 2026-12-12.)
   * **DO NOT** deploy, push, or write to a production database without the user's explicit go-ahead. Never print or commit secrets (`.gitignore` blocks `.env`, `.env.*`, `*.pem`, `*.key`; `.env.example` is the only env file in git).
 * **Demo DB caveat:** `server/.env` on the developer's machine currently points at the **production** Railway Postgres, so `npm run dev` writes to the same DB as the live site. Orders can only be voided, never deleted (by design).
 * **Seeded accounts:** `owner`, `manager`, `admin`, `cashier1` — password `cowabunga123`, PIN `1234` (change before sharing the link publicly). Staff use LIFF Mock (`U_DEMO_HEADSHIFT_001` Beam S. = HeadShift, `U_DEMO_LINECOOK_002` Top P. = Line Cook).
 * **Production env (Railway Variables on the web service):** `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET` (32+ chars; server refuses to start otherwise), `NODE_ENV=production`, `APP_URL`, `LIFF_MOCK`, `VITE_LIFF_MOCK` (both `true` = demo Mock; **`VITE_LIFF_MOCK` is read at build time**, redeploy after changing). Railway Build `npm run build`, Pre-deploy `npm run migrate:deploy` (= `cd server && npx prisma migrate deploy`; do NOT use bare `npx prisma` at repo root, it would fetch v7), Start `npm run start`, Healthcheck `/api/health`.
 * **Seeding a fresh DB:** `cd server`, set `$env:DATABASE_URL` to the target DB's **public** URL (internal Railway URL is unreachable locally), then `npx prisma db seed` (idempotent; also repairs/fills the current week's shifts).
 * **Next Immediate Milestone (TODO):** User acceptance of the live demo. Known leftovers are listed below.
+
+### Pizza sizes & Half & Half (added 2026-12-12, local only until pushed)
+* **Sizes:** `SMALL` / `MEDIUM` / `SLICE` (UI: Small tray / Medium tray / Slice) live in `menu_item_sizes` (price + `portionFactor` per menu item). A menu item with no active size row sells at `menu_items.price` (drinks, add-ons, or pizzas not configured yet), so deploying the migration changes nothing until sizes are set in `/admin`. Saving sizes syncs `menu_items.price` to the Medium (else cheapest) price.
+* **Stock:** ONE recipe per pizza, scaled by the size's `portionFactor` (Medium 1, Small 0.6, Slice 0.125 are the seeded placeholders). `deductStockFifo` sums fractional needs per ingredient across the whole order and rounds to 2 dp once (8 slices = exactly 1 dough ball).
+* **Half & Half:** a normal menu item (`is_half_half`) priced per size (Small/Medium only, no Slice) like any other item, seeded at the highest pizza price. It has no recipe; the order line stores the two flavours (`half_a/half_b_menu_item_id`) and each flavour's recipe is deducted at 0.5 x portion. The POS options window (`PizzaOptionsModal.vue`) picks size and the two flavours. The server prices and validates everything; the client only sends ids, size, and flavour ids.
+* **Reporting:** Top pizzas credits half a pizza (and half the revenue) to each flavour of a Half & Half and counts a slice by its portion factor. Menu delete is blocked if the item ever appeared in an order, including as a Half & Half flavour.
+* **Delivery:** a fourth payment category (`PaymentMethod.DELIVERY`, shown as a pill next to Cash/PromptPay/Card in the POS cart and the active-orders drawer, and as a fourth series in the Dashboard payment mix). It is only a label for delivery-platform orders taken at the counter: there is no LINE MAN / delivery-API integration (out of scope).
+* **Dialog sizing:** the Half & Half window has a fixed height and each flavour column scrolls on its own; the POS cart scrolls only its item list; form dialogs and the sticky Admin recipe panel are capped to the viewport and scroll inside.
+* **Prod after deploy:** `npm run migrate:deploy` applies the migration automatically; the seed is NOT run on prod, so create sizes and the "Half & Half" item in `/admin` (or run the idempotent seed deliberately).
 
 ### Implementation notes worth knowing
 * **Dev:** run `npm run dev` from the **repo root** (starts API :3000 + Vite :5173). Running Vite alone gives `ECONNREFUSED 127.0.0.1:3000` (502). The Vite proxy targets `127.0.0.1` on purpose (`localhost` resolves to IPv6 and fails).
@@ -88,7 +97,7 @@ Express serves the built Vue app (`client/dist`) in production on the same HTTPS
 │       └── router/         # Vue Router with meta.allowedRoles guards
 ├── server/                 # Express + TypeScript + Prisma v6
 │   ├── prisma/
-│   │   ├── schema.prisma   # 11-table source of truth (LOCKED)
+│   │   ├── schema.prisma   # 12-table source of truth (LOCKED)
 │   │   └── seed.ts         # Idempotent demo seed (run via tsx)
 │   └── src/
 │       ├── middleware/     # verifyToken, requireRole, verifyHeadShift

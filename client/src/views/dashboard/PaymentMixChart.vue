@@ -11,12 +11,13 @@ const props = defineProps<{ mix: Array<{ method: PaymentMethod; amount: number; 
 
 // Fixed slot per method (never reordered or repainted when a method has 0 sales).
 // Brand hues tuned for the dark card and checked with the dataviz palette validator:
-// #FFD000 (brand yellow) / #2BB3B3 (deep teal, lifted) / #B59A3E (olive gold, lifted).
+// #FFD000 (brand yellow) / #2BB3B3 (deep teal, lifted) / #B59A3E (olive gold, lifted) / #A78BFA (violet, for Delivery).
 // Only the lightness-band check flags #FFD000 itself; values are labelled directly + a table below.
 const META: Record<PaymentMethod, { label: string; color: string }> = {
   PROMPTPAY: { label: 'PromptPay QR', color: '#FFD000' },
   CARD: { label: 'Credit / Debit Card', color: '#2BB3B3' },
   CASH: { label: 'Cash Counter', color: '#B59A3E' },
+  DELIVERY: { label: 'Delivery', color: '#A78BFA' },
 };
 const SURFACE = '#222222';
 

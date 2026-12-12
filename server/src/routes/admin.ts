@@ -23,6 +23,7 @@ const imageUrl = z
 
 const menuInclude = {
   recipeItems: { include: { ingredient: { select: { id: true, name: true, unit: true, defaultShelfLifeDays: true } } } },
+  sizes: { orderBy: { size: 'asc' } },
 } satisfies Prisma.MenuItemInclude;
 
 type MenuWithRecipe = Prisma.MenuItemGetPayload<{ include: typeof menuInclude }>;
@@ -35,6 +36,8 @@ const menuDto = (m: MenuWithRecipe) => ({
   price: m.price.toNumber(),
   imageUrl: m.imageUrl,
   isActive: m.isActive,
+  isHalfHalf: m.isHalfHalf,
+  sizes: m.sizes.map((s) => ({ size: s.size, price: s.price.toNumber(), portionFactor: s.portionFactor.toNumber(), isActive: s.isActive })),
   recipe: m.recipeItems
     .map((r) => ({
       ingredientId: r.ingredientId,
@@ -58,17 +61,21 @@ const menuBody = z.object({
   price,
   imageUrl: imageUrl.optional(),
   isActive: z.boolean().optional(),
+  isHalfHalf: z.boolean().optional(),
 });
 
-function snapshot(m: { name: string; category: string; description: string | null; price: Prisma.Decimal; imageUrl: string | null; isActive: boolean }) {
-  return { name: m.name, category: m.category, description: m.description, price: m.price.toString(), imageUrl: m.imageUrl, isActive: m.isActive };
+function snapshot(m: { name: string; category: string; description: string | null; price: Prisma.Decimal; imageUrl: string | null; isActive: boolean; isHalfHalf: boolean }) {
+  return { name: m.name, category: m.category, description: m.description, price: m.price.toString(), imageUrl: m.imageUrl, isActive: m.isActive, isHalfHalf: m.isHalfHalf };
 }
+
+const HALF_HALF_RULE = 'Half & Half must be a signature pizza';
 
 adminRouter.post('/menus', async (req, res) => {
   const b = menuBody.parse(req.body);
+  if (b.isHalfHalf && b.category !== 'SIGNATURE_PIZZA') throw new HttpError(400, HALF_HALF_RULE);
   const created = await prisma.$transaction(async (tx) => {
     const m = await tx.menuItem.create({
-      data: { name: b.name, category: b.category, description: b.description ?? null, price: dec(b.price), imageUrl: b.imageUrl ?? null, isActive: b.isActive ?? true },
+      data: { name: b.name, category: b.category, description: b.description ?? null, price: dec(b.price), imageUrl: b.imageUrl ?? null, isActive: b.isActive ?? true, isHalfHalf: b.isHalfHalf ?? false },
       include: menuInclude,
     });
     await tx.auditLog.create({
@@ -83,8 +90,13 @@ adminRouter.patch('/menus/:id', async (req, res) => {
   const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
   const b = menuBody.partial().parse(req.body);
   const updated = await prisma.$transaction(async (tx) => {
-    const before = await tx.menuItem.findUnique({ where: { id } });
+    const before = await tx.menuItem.findUnique({ where: { id }, include: { sizes: true } });
     if (!before) throw new HttpError(404, 'Menu item not found');
+    const nextHalfHalf = b.isHalfHalf ?? before.isHalfHalf;
+    if (nextHalfHalf && (b.category ?? before.category) !== 'SIGNATURE_PIZZA') throw new HttpError(400, HALF_HALF_RULE);
+    if (nextHalfHalf && before.sizes.some((s) => s.size === 'SLICE')) {
+      throw new HttpError(409, 'Remove the Slice size first: a Half & Half is sold by the tray only');
+    }
     const m = await tx.menuItem.update({
       where: { id },
       data: {
@@ -93,6 +105,7 @@ adminRouter.patch('/menus/:id', async (req, res) => {
         description: b.description,
         imageUrl: b.imageUrl,
         isActive: b.isActive,
+        isHalfHalf: b.isHalfHalf,
         price: b.price === undefined ? undefined : dec(b.price),
       },
       include: menuInclude,
@@ -103,6 +116,38 @@ adminRouter.patch('/menus/:id', async (req, res) => {
     return m;
   }).catch(rethrowDuplicate('A menu item with this name already exists'));
   res.json({ menu: menuDto(updated) });
+});
+
+// DELETE /api/admin/menus/:id — hard delete, only while no order has ever contained the item.
+// order_items.menu_item_id is ON DELETE RESTRICT: sold items stay (deactivate them instead) so order history is never touched.
+// The recipe (BOM) rows go with the menu item (cascade). Audited with a full snapshot.
+adminRouter.delete('/menus/:id', async (req, res) => {
+  const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+  await prisma
+    .$transaction(async (tx) => {
+      const menu = await tx.menuItem.findUnique({ where: { id }, include: menuInclude });
+      if (!menu) throw new HttpError(404, 'Menu item not found');
+
+      // Also counts Half & Half lines that used this item as one of their two flavours.
+      const sold = await tx.orderItem.count({ where: { OR: [{ menuItemId: id }, { halfAMenuItemId: id }, { halfBMenuItemId: id }] } });
+      if (sold > 0) {
+        throw new HttpError(409, `"${menu.name}" appears in ${sold} past order line${sold === 1 ? '' : 's'}, so it cannot be deleted (order history must stay intact). Turn off Active to hide it from the POS instead.`);
+      }
+
+      await tx.menuItem.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: req.user!.id,
+          action: 'MENU_UPDATE',
+          entityType: 'MenuItem',
+          entityId: id,
+          reason: 'Deleted',
+          metadata: { before: snapshot(menu), recipe: menu.recipeItems.map((r) => ({ ingredient: r.ingredient.name, qty: r.quantityRequired.toString() })) },
+        },
+      });
+    })
+    .catch(rethrowInUse(`This menu item is still referenced by other records. Turn off Active instead.`));
+  res.json({ ok: true });
 });
 
 // PUT /api/admin/menus/:id/recipe — replaces the whole BOM atomically. Future orders deduct from this.
@@ -120,6 +165,7 @@ adminRouter.put('/menus/:id/recipe', async (req, res) => {
   const updated = await prisma.$transaction(async (tx) => {
     const menu = await tx.menuItem.findUnique({ where: { id }, include: menuInclude });
     if (!menu) throw new HttpError(404, 'Menu item not found');
+    if (menu.isHalfHalf) throw new HttpError(400, 'Half & Half has no recipe of its own: it uses the recipes of the two flavours the customer picks');
     const known = await tx.ingredient.count({ where: { id: { in: items.map((i) => i.ingredientId) } } });
     if (known !== items.length) throw new HttpError(400, 'Unknown ingredient in recipe');
 
@@ -137,6 +183,62 @@ adminRouter.put('/menus/:id/recipe', async (req, res) => {
           menu: menu.name,
           before: menu.recipeItems.map((r) => ({ ingredient: r.ingredient.name, qty: r.quantityRequired.toString() })),
           after: items,
+        },
+      },
+    });
+    return tx.menuItem.findUniqueOrThrow({ where: { id }, include: menuInclude });
+  });
+  res.json({ menu: menuDto(updated) });
+});
+
+// PUT /api/admin/menus/:id/sizes — replaces the whole size/price table atomically.
+// An item with no active size is sold at its plain price (drinks, add-ons). portionFactor scales the recipe:
+// MEDIUM 1 = the recipe as written, SMALL e.g. 0.6, SLICE e.g. 0.125 (one eighth of a tray).
+const sizesBody = z.object({
+  sizes: z
+    .array(
+      z.object({
+        size: z.enum(['SMALL', 'MEDIUM', 'SLICE']),
+        price,
+        portionFactor: z.number().positive().max(10),
+        isActive: z.boolean(),
+      }),
+    )
+    .max(3)
+    .refine((rows) => new Set(rows.map((r) => r.size)).size === rows.length, 'Each size can only appear once'),
+});
+
+adminRouter.put('/menus/:id/sizes', async (req, res) => {
+  const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+  const { sizes } = sizesBody.parse(req.body);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const menu = await tx.menuItem.findUnique({ where: { id }, include: menuInclude });
+    if (!menu) throw new HttpError(404, 'Menu item not found');
+    if (menu.category !== 'SIGNATURE_PIZZA') throw new HttpError(400, 'Sizes are only available for signature pizzas');
+    if (menu.isHalfHalf && sizes.some((s) => s.size === 'SLICE')) throw new HttpError(400, 'A Half & Half is sold by the tray only (no Slice)');
+
+    await tx.menuItemSize.deleteMany({ where: { menuItemId: id } });
+    await tx.menuItemSize.createMany({
+      data: sizes.map((s) => ({ menuItemId: id, size: s.size, price: dec(s.price), portionFactor: new Prisma.Decimal(s.portionFactor.toFixed(4)), isActive: s.isActive })),
+    });
+
+    // Keep menu_items.price meaningful for reports/CSV: the Medium price, else the cheapest active size.
+    const active = sizes.filter((s) => s.isActive);
+    const reference = active.find((s) => s.size === 'MEDIUM') ?? active.sort((a, b) => a.price - b.price)[0];
+    if (reference) await tx.menuItem.update({ where: { id }, data: { price: dec(reference.price) } });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'MENU_UPDATE',
+        entityType: 'MenuItem',
+        entityId: id,
+        reason: 'Sizes updated',
+        metadata: {
+          menu: menu.name,
+          before: menu.sizes.map((s) => ({ size: s.size, price: s.price.toString(), portionFactor: s.portionFactor.toString(), isActive: s.isActive })),
+          after: sizes,
         },
       },
     });
@@ -196,6 +298,39 @@ adminRouter.patch('/ingredients/:id', async (req, res) => {
     return i;
   }).catch(rethrowDuplicate('An ingredient with this name already exists'));
   res.json({ ingredient: ingredientDto(updated) });
+});
+
+// DELETE /api/admin/ingredients/:id — hard delete only for an ingredient nothing refers to.
+// recipe_items, inventory_batches and stock_transactions all reference it with ON DELETE RESTRICT:
+// stock history is an audit trail, so an ingredient that has any is kept (mark it inactive instead).
+adminRouter.delete('/ingredients/:id', async (req, res) => {
+  const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+  await prisma
+    .$transaction(async (tx) => {
+      const ing = await tx.ingredient.findUnique({ where: { id } });
+      if (!ing) throw new HttpError(404, 'Ingredient not found');
+
+      const usedBy = await tx.recipeItem.findMany({ where: { ingredientId: id }, select: { menuItem: { select: { name: true } } } });
+      if (usedBy.length > 0) {
+        const names = usedBy.map((r) => r.menuItem.name).sort((a, b) => a.localeCompare(b));
+        throw new HttpError(409, `"${ing.name}" is used in the recipe of: ${names.join(', ')}. Remove it from those recipes first.`);
+      }
+      const [batches, movements] = await Promise.all([
+        tx.inventoryBatch.count({ where: { ingredientId: id } }),
+        tx.stockTransaction.count({ where: { ingredientId: id } }),
+      ]);
+      if (batches > 0 || movements > 0) {
+        throw new HttpError(409, `"${ing.name}" has stock history (${batches} batch${batches === 1 ? '' : 'es'}, ${movements} movement${movements === 1 ? '' : 's'}) that must be kept for the audit trail. Untick Active to retire it instead.`);
+      }
+
+      await tx.ingredient.delete({ where: { id } });
+      // No dedicated audit action for ingredient config; RECIPE_UPDATE on an Ingredient entity is the closest fit (same as PATCH).
+      await tx.auditLog.create({
+        data: { actorId: req.user!.id, action: 'RECIPE_UPDATE', entityType: 'Ingredient', entityId: id, reason: 'Deleted', metadata: { before: ingredientDto(ing) } },
+      });
+    })
+    .catch(rethrowInUse('This ingredient is still referenced by other records. Untick Active instead.'));
+  res.json({ ok: true });
 });
 
 // ---------- emergency stock adjust ---------------------------------------------------------
@@ -265,6 +400,14 @@ adminRouter.post('/stock/adjust', async (req, res) => {
   });
   res.json({ ok: true, ...result });
 });
+
+/** FK violation (P2003) = a row was referenced between our check and the delete; report it as a 409. */
+function rethrowInUse(message: string) {
+  return (err: unknown): never => {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw new HttpError(409, message);
+    throw err;
+  };
+}
 
 function rethrowDuplicate(message: string) {
   return (err: unknown): never => {

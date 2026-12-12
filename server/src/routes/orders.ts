@@ -22,7 +22,7 @@ const KITCHEN = ['STAFF', 'MANAGER', 'OWNER'] as const;
 const ANY_ORDER_VIEWER = ['CASHIER', 'STAFF', 'MANAGER', 'OWNER'] as const;
 
 const idParam = z.object({ id: z.string().uuid() });
-const paymentMethod = z.enum(['CASH', 'PROMPTPAY', 'CARD']);
+const paymentMethod = z.enum(['CASH', 'PROMPTPAY', 'CARD', 'DELIVERY']);
 
 // GET /api/orders/stream — live updates for POS, kitchen and dashboard (SSE, cookie-auth).
 ordersRouter.get('/stream', requireRole([...ANY_ORDER_VIEWER]), (req, res) => {
@@ -39,7 +39,15 @@ ordersRouter.get('/', requireRole([...ANY_ORDER_VIEWER]), async (req, res) => {
 // POST /api/orders — confirm & send to kitchen (FIFO stock deduction happens here).
 const createSchema = z.object({
   items: z
-    .array(z.object({ menuItemId: z.string().uuid(), quantity: z.number().int().min(1).max(99) }))
+    .array(
+      z.object({
+        menuItemId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(99),
+        size: z.enum(['SMALL', 'MEDIUM', 'SLICE']).optional(),
+        // Half & Half: the two flavours. Prices and portions are always resolved server-side.
+        halves: z.tuple([z.string().uuid(), z.string().uuid()]).optional(),
+      }),
+    )
     .min(1)
     .max(50),
   paymentMethod,

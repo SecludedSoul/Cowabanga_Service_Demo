@@ -65,7 +65,7 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md">
     <div class="absolute inset-0 bg-black/70" @click="emit('close')"></div>
-    <form role="dialog" aria-modal="true" :aria-label="shift ? 'Edit shift' : 'Assign shift'" class="relative w-full max-w-md p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md" @submit.prevent="save">
+    <form role="dialog" aria-modal="true" :aria-label="shift ? 'Edit shift' : 'Assign shift'" class="relative w-full max-w-md max-h-[92vh] overflow-y-auto p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md" @submit.prevent="save">
       <div class="flex flex-col">
         <span class="font-label text-label-sm text-brand-yellow uppercase">{{ shift ? 'Edit shift' : 'Assign shift' }}</span>
         <h2 class="font-headline text-headline-md uppercase">{{ shift ? shift.staffName : 'New shift' }}</h2>
