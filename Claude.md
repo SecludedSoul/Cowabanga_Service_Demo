@@ -42,6 +42,10 @@
 * `tsx prisma/catalog-sync.ts export` rewrites the snapshot from `DATABASE_URL`; `... sync` is a **dry run** that prints what would change; `... sync --apply` writes in one transaction. Run it against production only with the user's go-ahead, with `DATABASE_URL` set to the Railway **public** URL for that one command.
 * It syncs by name and is additive: ingredient kind (existing ingredients only), size rows for pizzas that have none (the Medium price is the target's current menu price, so prices are kept), and missing Half & Half / Add-on items with recipes. It never changes existing prices, sizes, add-ons, stock, orders or users, and reports everything it skipped (e.g. pizzas whose name is not in the target). Re-running is a no-op.
 
+### New-order alerts (kitchen screen, branch `feat/order-alerts`)
+* `/liff/orders` has a "New-order alerts" switch (`lib/orderAlerts.ts`). On, each `order.created` SSE event (and any NEW order found after an SSE reconnect) plays a two-note chime, vibrates, shows a banner, flashes the tab title when hidden, and shows a browser Notification when the page is hidden and permission is granted. The screen wake lock keeps a tablet awake. The cashier POS does not alert (the orders store only announces when the kitchen view passes a handler).
+* **Limits (browser rules, not bugs):** sound needs a tap first (a stored "on" re-arms on the first tap after a reload, the card then says "Tap to unlock sound"); the page must stay open and the phone unlocked; iOS Safari and LINE's in-app browser have no Notification API (chime + banner still work). Alerts with the app closed or the screen locked need Web Push (service worker + VAPID keys + server sender): not built.
+
 * **Prod after deploy:** `npm run migrate:deploy` applies the migration automatically; the seed is NOT run on prod, so create sizes and the "Half & Half" item in `/admin` (or run the idempotent seed deliberately).
 
 ### Implementation notes worth knowing
