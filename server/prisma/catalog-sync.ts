@@ -9,7 +9,8 @@
  *   - ingredient kind (RAW/PREP/RESALE/SUPPLY) for ingredients that already exist
  *   - pizza size rows (price, portion factor, active) for menu items that exist and have NO size rows yet.
  *     The Medium price is the target's CURRENT menu price, so existing prices are kept.
- *   - Half & Half item and Add-on items (+ their recipes) when missing
+ *   - menu items missing from the target (pizzas, drinks, add-ons, Half & Half) are created with their
+ *     sizes and, where the ingredient exists in the target, their recipe
  * It never changes existing menu prices, names, existing size rows, existing add-ons, stock, orders or users,
  * and never prints DATABASE_URL. Test rows (name starting "ZZ ") are skipped.
  */
@@ -94,12 +95,12 @@ async function sync(apply: boolean) {
       }
       continue;
     }
-    if (!t && !s.isHalfHalf && s.category === 'SIGNATURE_PIZZA') { skipped.push(`pizza not in target (sizes not synced): ${s.name}`); continue; }
 
-    // 3. Half & Half and Add-ons: create when missing
-    if (!t && (s.isHalfHalf || s.category === 'ADD_ON')) {
+    // 3. menu items missing in the target: create (price = the snapshot price, since there is no current one to keep)
+    if (!t) {
       const missing = s.recipe.filter((r) => !ingByName.has(r.ingredient));
-      log.push(`new ${s.isHalfHalf ? 'Half & Half' : 'add-on'}  ${s.name}: ${s.price}฿${s.recipe.length ? `, recipe ${s.recipe.map((r) => `${r.ingredient} ${r.quantity}`).join(', ')}` : ''}`);
+      const kind = s.isHalfHalf ? 'Half & Half' : s.category === 'ADD_ON' ? 'add-on' : s.category === 'DRINK' ? 'drink' : 'pizza';
+      log.push(`new ${kind}  ${s.name}: ${s.price}฿${s.sizes.length ? ` [${s.sizes.map((z) => ({ SMALL: 'S', MEDIUM: 'M', SLICE: 'Slice' } as const)[z.size] + z.price).join(' ')}]` : ''}${s.recipe.length ? `, recipe ${s.recipe.map((r) => `${r.ingredient} ${r.quantity}`).join(', ')}` : ''}`);
       if (missing.length) skipped.push(`${s.name}: recipe ingredient not in target, left out: ${missing.map((m) => m.ingredient).join(', ')}`);
       ops.push(async (tx) => {
         const created = await tx.menuItem.create({
