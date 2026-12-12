@@ -6,9 +6,12 @@ import { ApiError } from '@/lib/api';
 import { groupOrderItems } from '@/lib/orderItems';
 import { elapsed } from '@/lib/format';
 import type { Order } from '@/lib/types';
+import { useOrderAlerts } from '@/lib/orderAlerts';
 import { useOrdersStore } from '@/stores/orders';
 
 const orders = useOrdersStore();
+const alerts = useOrderAlerts();
+let stopResume: () => void = () => undefined;
 
 // One ticking clock drives every elapsed timer on the screen.
 const now = ref(Date.now());
@@ -42,10 +45,12 @@ async function refresh() {
 
 onMounted(async () => {
   tick = window.setInterval(() => (now.value = Date.now()), 1000);
+  stopResume = alerts.resume();
   await refresh();
-  orders.connect();
+  orders.connect(alerts.notify);
 });
 onBeforeUnmount(() => {
+  stopResume();
   window.clearInterval(tick);
   orders.disconnect();
 });
@@ -61,6 +66,31 @@ onBeforeUnmount(() => {
       <span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline-variant font-label text-label-sm tabular-nums">
         {{ active.length }} Active
       </span>
+    </div>
+
+    <!-- New-order alerts: sound + notification. Needs one tap to switch on (browsers block sound before a tap). -->
+    <div class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-xl bg-dark-surface-container border" :class="alerts.status.value === 'locked' ? 'border-warning' : 'border-dark-outline-variant'">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <span class="material-symbols-outlined" :class="alerts.status.value === 'on' ? 'text-brand-yellow' : 'text-dark-on-surface-variant'" aria-hidden="true">{{ alerts.enabled.value ? 'notifications_active' : 'notifications_off' }}</span>
+        <div class="flex flex-col min-w-0">
+          <span class="font-title text-title-md">New-order alerts: {{ alerts.status.value === 'on' ? 'On' : alerts.status.value === 'locked' ? 'Tap to unlock sound' : 'Off' }}</span>
+          <span class="font-body text-body-sm text-dark-on-surface-variant">
+            <template v-if="alerts.status.value === 'off'">Sound and a pop-up when an order comes in. Keep this page open.</template>
+            <template v-else-if="alerts.status.value === 'locked'">The browser paused sound after the reload. Tap anywhere or the button.</template>
+            <template v-else-if="alerts.permission.value === 'unsupported'">Sound and banner on. This browser has no pop-up notifications.</template>
+            <template v-else-if="alerts.permission.value === 'denied'">Sound and banner on. Pop-up notifications are blocked in browser settings.</template>
+            <template v-else>Sound, banner and pop-up on. Keep this page open; the screen stays awake.</template>
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="min-h-[48px] px-gutter-lg shrink-0 rounded-full font-label text-label-md"
+        :class="alerts.enabled.value && alerts.status.value === 'on' ? 'border border-dark-outline-variant hover:border-brand-yellow' : 'bg-brand-yellow text-on-brand-yellow'"
+        @click="alerts.enabled.value && alerts.status.value === 'on' ? alerts.disable() : alerts.enable()"
+      >
+        {{ alerts.enabled.value && alerts.status.value === 'on' ? 'Turn off' : alerts.status.value === 'locked' ? 'Unlock' : 'Turn on' }}
+      </button>
     </div>
 
     <p v-if="error" role="alert" class="p-gutter-sm rounded-lg bg-danger text-on-danger font-label text-label-md">{{ error }}</p>
@@ -117,5 +147,24 @@ onBeforeUnmount(() => {
         Ready for Pickup
       </div>
     </article>
+    <!-- Banner for the newest orders, above everything else -->
+    <Teleport to="body">
+      <div class="fixed top-gutter-md inset-x-gutter-md z-50 flex flex-col gap-gutter-sm pointer-events-none" aria-live="assertive">
+        <div
+          v-for="b in alerts.banners.value"
+          :key="b.id"
+          role="alert"
+          class="pointer-events-auto mx-auto w-full max-w-md p-gutter-md rounded-xl bg-brand-yellow text-on-brand-yellow shadow-lg flex items-start justify-between gap-gutter-sm"
+        >
+          <div class="flex flex-col min-w-0">
+            <span class="font-headline text-headline-md uppercase">{{ b.title }}</span>
+            <span class="font-body text-body-md truncate">{{ b.body }}</span>
+          </div>
+          <button type="button" aria-label="Dismiss" class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center hover:bg-black/10" @click="alerts.dismiss(b.id)">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </LiffShell>
 </template>

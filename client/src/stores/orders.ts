@@ -13,6 +13,8 @@ export const useOrdersStore = defineStore('orders', () => {
   const connected = ref(false);
   let source: EventSource | null = null;
   let hasConnectedBefore = false;
+  /** Set by the kitchen screen: called for every order that appears while it is open. */
+  let onNewOrder: ((order: Order) => void) | undefined;
 
   const byAge = computed(() => [...orders.value].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
 
@@ -20,8 +22,9 @@ export const useOrdersStore = defineStore('orders', () => {
     orders.value = (await api<{ orders: Order[] }>('/orders?scope=active')).orders;
   }
 
-  function upsert(order: Order) {
+  function upsert(order: Order, announce = false) {
     const i = orders.value.findIndex((o) => o.id === order.id);
+    if (announce && i < 0 && order.orderStatus === 'NEW' && isActive(order)) onNewOrder?.(order);
     if (!isActive(order)) {
       if (i >= 0) orders.value.splice(i, 1);
     } else if (i >= 0) {
@@ -31,27 +34,35 @@ export const useOrdersStore = defineStore('orders', () => {
     }
   }
 
+  /** After a dropped connection: reload, and announce NEW orders that arrived while we were offline. */
+  async function resync() {
+    const known = new Set(orders.value.map((o) => o.id));
+    await load();
+    orders.value.filter((o) => o.orderStatus === 'NEW' && !known.has(o.id)).forEach((o) => onNewOrder?.(o));
+  }
+
   /** Live updates over SSE (cookie-authenticated, same origin). EventSource auto-reconnects. */
-  function connect() {
+  function connect(handler?: (order: Order) => void) {
+    onNewOrder = handler;
     if (source) return;
     source = new EventSource('/api/orders/stream');
     source.onopen = () => {
       connected.value = true;
       // After a reconnect we may have missed events — resync once.
-      if (hasConnectedBefore) void load();
+      if (hasConnectedBefore) void resync();
       hasConnectedBefore = true;
     };
     source.onerror = () => {
       connected.value = false;
     };
-    for (const event of ['order.created', 'order.updated']) {
-      source.addEventListener(event, (e) => upsert(JSON.parse((e as MessageEvent).data) as Order));
-    }
+    source.addEventListener('order.created', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order, true));
+    source.addEventListener('order.updated', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order));
   }
 
   function disconnect() {
     source?.close();
     source = null;
+    onNewOrder = undefined;
     connected.value = false;
     hasConnectedBefore = false;
   }
