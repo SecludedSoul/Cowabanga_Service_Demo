@@ -120,6 +120,7 @@ Every create / update / delete here writes an audit log entry.
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
+- Technical upkeep (deferred): upgrade Prisma v6 -> v7 as a separate, rehearsed task after go-live (see `Claude.md`, Roadmap).
 
 ## 11. Out of scope
 
