@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { reactive, ref } from 'vue';
 import { useScrollLock } from '@/lib/scrollLock';
 import { api, ApiError } from '@/lib/api';
 import type { AdminMenu, MenuCategory } from '@/lib/types';
@@ -15,10 +15,7 @@ const form = reactive({
   description: props.menu?.description ?? '',
   imageUrl: props.menu?.imageUrl ?? '',
   isHalfHalf: props.menu?.isHalfHalf ?? false,
-  needsKitchen: props.menu?.needsKitchen ?? true,
 });
-// A new drink is usually bottled or canned, so it defaults to "not sent to the kitchen"; everything else defaults to yes.
-watch(() => form.category, (c) => { if (!props.menu) form.needsKitchen = c !== 'DRINK'; });
 // Once sizes are ticked in the recipe panel they set the prices; this field is then only a reference.
 const hasSizes = props.menu?.sizes.some((s) => s.isActive) ?? false;
 const error = ref('');
@@ -34,13 +31,12 @@ async function save() {
     description: form.description.trim() || null,
     imageUrl: form.imageUrl.trim() || null,
     isHalfHalf: form.category === 'SIGNATURE_PIZZA' && form.isHalfHalf,
-    // An add-on is made with its pizza, so its own switch does not apply.
-    needsKitchen: form.category === 'ADD_ON' ? true : form.needsKitchen,
   };
   try {
     const res = props.menu
       ? await api<{ menu: AdminMenu }>(`/admin/menus/${props.menu.id}`, { method: 'PATCH', body })
-      : await api<{ menu: AdminMenu }>('/admin/menus', { body });
+      // A new drink is usually bottled or canned, so it starts as counter-only; change it with the switch in the list.
+      : await api<{ menu: AdminMenu }>('/admin/menus', { body: { ...body, needsKitchen: form.category !== 'DRINK' } });
     emit('saved', res.menu);
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Could not reach the server';
@@ -68,7 +64,6 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
       </div>
       <p v-if="hasSizes" class="-mt-gutter-sm font-body text-body-sm text-dark-on-surface-variant">This item is sold in sizes: set each price in the Sizes &amp; prices panel.</p>
       <label v-if="form.category === 'SIGNATURE_PIZZA'" class="flex items-start gap-gutter-sm min-h-[44px]"><input v-model="form.isHalfHalf" type="checkbox" class="mt-1 w-5 h-5 accent-[#FFD000]" /><span class="flex flex-col"><span class="font-label text-label-md">Half &amp; Half pizza</span><span class="font-body text-body-sm text-dark-on-surface-variant">The cashier picks two flavours for this item. It has no recipe of its own.</span></span></label>
-      <label v-if="form.category !== 'ADD_ON'" class="flex items-start gap-gutter-sm min-h-[44px]"><input v-model="form.needsKitchen" type="checkbox" class="mt-1 w-5 h-5 accent-[#FFD000]" /><span class="flex flex-col"><span class="font-label text-label-md">Send to kitchen</span><span class="font-body text-body-sm text-dark-on-surface-variant">On: the kitchen sees this item. Off (water, cans): it never reaches the kitchen, and an order made only of such items goes straight to Ready.</span></span></label>
       <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Description</span><input v-model="form.description" maxlength="200" :class="field" /></label>
       <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Image URL (optional)</span><input v-model="form.imageUrl" placeholder="/images/menu/margherita.jpg" :class="field" /></label>
       <p v-if="error" role="alert" class="text-danger font-label text-label-md">{{ error }}</p>
