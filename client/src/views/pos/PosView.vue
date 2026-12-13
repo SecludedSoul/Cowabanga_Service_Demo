@@ -5,6 +5,9 @@ import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import { useScrollLockWhile } from '@/lib/scrollLock';
+import { signOutAndLeave } from '@/lib/session';
+import SearchBox from '@/components/SearchBox.vue';
+import { matchesQuery } from '@/lib/search';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
@@ -32,8 +35,11 @@ const categories: Array<{ key: 'ALL' | MenuCategory; label: string }> = [
 const activeCategory = ref<'ALL' | MenuCategory>('ALL');
 // Add-ons are not sold on their own: they are ticked in the pizza options window.
 const addOnItems = computed(() => menu.items.filter((m) => m.category === 'ADD_ON'));
+const search = ref('');
 const visibleMenu = computed(() =>
-  menu.items.filter((m) => m.category !== 'ADD_ON' && (activeCategory.value === 'ALL' || m.category === activeCategory.value)),
+  menu.items.filter(
+    (m) => m.category !== 'ADD_ON' && (activeCategory.value === 'ALL' || m.category === activeCategory.value) && matchesQuery(search.value, m.name, m.description),
+  ),
 );
 
 const methods: Array<{ key: PaymentMethod; label: string }> = [
@@ -152,8 +158,8 @@ const statusLabel = (o: Order) =>
 const statusTone = (o: Order) => (o.orderStatus === 'READY' ? 'success' : o.orderStatus === 'NEW' ? 'warning' : 'neutral');
 
 async function signOut() {
-  await auth.logout();
-  await router.push('/login');
+  if (cart.lines.length && !window.confirm('Sign out? The items in the current cart have not been sent and will be cleared.')) return;
+  await signOutAndLeave(router);
 }
 
 onMounted(async () => {
@@ -196,8 +202,9 @@ onBeforeUnmount(() => {
           <span class="w-2 h-2 rounded-full" :class="orders.connected ? 'bg-success' : 'bg-warning'" aria-hidden="true"></span>
           <span class="font-label text-label-sm tabular-nums">{{ clock }} BKK</span>
         </div>
-        <button type="button" class="min-h-[48px] min-w-[48px] rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" aria-label="Sign out" @click="signOut">
+        <button type="button" class="min-h-[48px] min-w-[48px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center gap-gutter-xs font-label text-label-md" aria-label="Sign out" @click="signOut">
           <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+          <span class="hidden lg:inline">Sign out</span>
         </button>
       </div>
     </header>
@@ -222,7 +229,9 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
+        <SearchBox v-model="search" placeholder="Search menu…" label="Search menu" large />
         <p v-if="menu.loading && !menu.items.length" class="text-dark-on-surface-variant">Loading menu…</p>
+        <p v-else-if="!visibleMenu.length" class="text-dark-on-surface-variant text-center py-gutter-xl">{{ search ? `No menu item matches “${search}”.` : 'Nothing in this category.' }}</p>
         <div class="grid grid-cols-2 gap-gutter-md">
           <MenuCard v-for="m in visibleMenu" :key="m.id" :menu="m" @add="pick" />
         </div>

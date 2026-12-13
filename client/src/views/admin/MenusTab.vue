@@ -6,6 +6,8 @@ import { formatTHB } from '@/lib/format';
 import { HALF_HALF_SIZES, PIZZA_SIZES, SIZE_LABEL, TYPE_LABEL, tracksExpiry } from '@/lib/types';
 import type { AdminIngredient, AdminMenu, AdminRecipeLine, PizzaSize } from '@/lib/types';
 import MenuModal from './MenuModal.vue';
+import SearchBox from '@/components/SearchBox.vue';
+import { matchesQuery } from '@/lib/search';
 
 const menus = ref<AdminMenu[]>([]);
 const ingredients = ref<AdminIngredient[]>([]);
@@ -161,6 +163,8 @@ const summary = (m: AdminMenu) =>
   m.isHalfHalf
     ? 'Uses the recipes of the two flavours picked (half each)'
     : m.recipe.length ? m.recipe.map((r) => `${r.ingredientName} ${r.quantityRequired}${r.unit}`).join(', ') : 'No recipe: stock will not be deducted';
+const search = ref('');
+const shownMenus = computed(() => menus.value.filter((m) => matchesQuery(search.value, m.name, catLabel[m.category], m.isHalfHalf ? 'half & half' : '', m.description)));
 const pizzaCount = computed(() => menus.value.filter((m) => m.category === 'SIGNATURE_PIZZA').length);
 const catLabel = { SIGNATURE_PIZZA: 'Pizza', DRINK: 'Drink', ADD_ON: 'Add-on' } as const;
 
@@ -168,16 +172,19 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
+  <div class="flex flex-col gap-gutter-md">
+    <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
     <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="POS catalog">
-      <div class="flex items-end justify-between">
-        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2></div>
-        <span class="font-label text-label-sm text-dark-on-surface-variant">{{ pizzaCount }} signature pizzas</span>
+      <div class="flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2><span class="font-label text-label-sm text-dark-on-surface-variant">{{ search ? `${shownMenus.length} of ${menus.length}` : menus.length }} menu items · {{ pizzaCount }} signature pizzas</span></div>
       </div>
+      <SearchBox v-model="search" placeholder="Search menu items (name, Pizza / Drink / Add-on)…" label="Search menu items" />
+      <!-- Scrolls on its own, so the Add New Menu button below stays in view however long the menu is. -->
+      <div class="overflow-y-auto overscroll-contain max-h-[calc(100vh-380px)] min-h-[260px] -mx-gutter-xs px-gutter-xs">
       <table class="w-full text-left">
-        <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
+        <thead class="sticky top-0 bg-dark-surface-container-low z-10"><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
         <tbody>
-          <tr v-for="m in menus" :key="m.id" class="border-b border-dark-outline-variant cursor-pointer transition-colors" :class="m.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" tabindex="0" @click="selectedId = m.id" @keydown.enter="selectedId = m.id">
+          <tr v-for="m in shownMenus" :key="m.id" class="border-b border-dark-outline-variant cursor-pointer transition-colors" :class="m.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" tabindex="0" @click="selectedId = m.id" @keydown.enter="selectedId = m.id">
             <td class="py-gutter-sm pr-gutter-sm">
               <div class="flex items-center gap-gutter-sm">
                 <img v-if="m.imageUrl && !failedImg.has(m.id)" :src="m.imageUrl" alt="" class="w-10 h-10 rounded-full object-cover" @error="failedImg.add(m.id)" />
@@ -198,8 +205,14 @@ onMounted(load);
               </button>
             </td>
           </tr>
+          <tr v-if="!shownMenus.length"><td colspan="5" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No menu item matches “${search}”.` : 'No menu items yet.' }}</td></tr>
         </tbody>
       </table>
+      </div>
+      <button type="button" class="w-full min-h-[56px] shrink-0 rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition flex items-center justify-center gap-gutter-sm" @click="modal = { menu: null }">
+        <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+        Add New Menu
+      </button>
     </section>
 
     <aside class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-gold-border flex flex-col gap-gutter-md sticky top-gutter-lg max-h-[calc(100vh-48px)] overflow-y-auto" aria-label="Edit recipe">
@@ -259,8 +272,8 @@ onMounted(load);
         <p v-if="toast" role="status" class="p-gutter-sm rounded-lg text-center font-label text-label-md" :class="toast.ok ? 'bg-success text-on-success' : 'bg-danger text-on-danger'">{{ toast.text }}</p>
       </template>
       <p v-else class="text-dark-on-surface-variant">Select a menu item.</p>
-      <button type="button" class="min-h-[44px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-md flex items-center justify-center gap-gutter-xs" @click="modal = { menu: null }"><span class="material-symbols-outlined" aria-hidden="true">add</span> Add Menu Item</button>
     </aside>
+    </div>
 
     <MenuModal v-if="modal" :menu="modal.menu" @close="modal = null" @saved="onModalSaved" />
   </div>

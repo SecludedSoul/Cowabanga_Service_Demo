@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import { bangkokClock } from '@/lib/format';
+import { signOutAndLeave } from '@/lib/session';
 import { LIFF_MOCK, MOCK_STAFF, useAuthStore } from '@/stores/auth';
 
 defineProps<{ live?: boolean }>();
@@ -30,6 +31,8 @@ const visibleTabs = computed(() =>
   }),
 );
 
+const signOut = () => signOutAndLeave(router);
+
 const switching = ref(false);
 async function switchTo(lineUserId: string) {
   switching.value = true;
@@ -50,9 +53,14 @@ const currentLineStaff = computed(() => MOCK_STAFF.find((s) => s.label === auth.
         <BrandLogo height-class="h-7" />
         <span class="font-label text-label-sm text-brand-yellow uppercase">LIFF Staff</span>
       </div>
-      <div class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline-variant flex items-center gap-gutter-xs">
-        <span class="w-2 h-2 rounded-full shrink-0" :class="live === false ? 'bg-warning' : 'bg-success'" aria-hidden="true"></span>
-        <span class="font-label text-label-sm tabular-nums">{{ clock }} BKK</span>
+      <div class="flex items-center gap-gutter-xs">
+        <div class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline-variant flex items-center gap-gutter-xs">
+          <span class="w-2 h-2 rounded-full shrink-0" :class="live === false ? 'bg-warning' : 'bg-success'" aria-hidden="true"></span>
+          <span class="font-label text-label-sm tabular-nums">{{ clock }} BKK</span>
+        </div>
+        <button type="button" class="w-12 h-12 shrink-0 rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" :aria-label="`Sign out ${auth.user?.displayName ?? ''}`.trim()" title="Sign out" @click="signOut">
+          <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+        </button>
       </div>
     </header>
 

@@ -21,7 +21,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 
 ## 2. Selling (POS, `/pos`)
 
-- **Menu grid** with category tabs (All, Signature Pizzas, Drinks), photo or branded fallback card, and a "from ฿" price for sized pizzas. Add-ons are not sold from the grid; they are ticked on the pizza.
+- **Menu grid** with a search box and category tabs (All, Signature Pizzas, Drinks), photo or branded fallback card, and a "from ฿" price for sized pizzas. Add-ons are not sold from the grid; they are ticked on the pizza.
 - **Options window** when a pizza is tapped:
   - Pizza with sizes: choose **Small tray / Medium tray / Slice** and, on the same screen, tick optional **add-ons** (extra cheese, dips...). Nothing ticked = no add-on.
   - **Half & Half:** step 1 choose the tray size (Small or Medium) and the pizza on each half; step 2 choose add-ons. Priced like any menu item, per size.
@@ -73,16 +73,17 @@ Supplies are skipped by expiry alerts but still raise low-stock alerts; they are
 ## 6. Admin (`/admin`)
 
 **Menu and recipes (BOM)**
+- **Menu list:** search box (name, Pizza / Drink / Add-on), the list scrolls on its own with a sticky header, and the large yellow **Add New Menu** button sits right under the list box, so it is always in view and never mixed up with the recipe editor on the right.
 - Create / edit / activate / deactivate menu items (name, category Pizza / Drink / Add-on, description, price, image URL, Half & Half flag).
 - **Delete** a menu item only if no order ever used it (as an item or as a Half & Half flavour); otherwise a clear message explains and recommends turning Active off.
 - **Sizes editor:** Small / Medium / Slice with price, portion factor and active flag (saving syncs the base price to Medium, else the cheapest). Half & Half allows Small and Medium only.
 - **Recipe editor:** ingredient + quantity per pizza (supplies are excluded from the picker).
 
 **Ingredients**
-- Filter tabs with counts, kind dropdown per item, unit, low-stock threshold, default shelf life, alert-before-expiry days, Active flag, Save only when changed, Delete (blocked with an explanation if a recipe or stock history uses it).
+- Search box (name, kind, unit) plus filter tabs with counts, kind dropdown per item, unit, low-stock threshold, default shelf life, alert-before-expiry days, Active flag, Save only when changed, Delete (blocked with an explanation if a recipe or stock history uses it).
 - Add a new ingredient with its kind. Changing an ingredient that is in a recipe to Supplies is refused and names the menus.
 
-**Stock adjust:** pick a batch, set the counted quantity with a required reason (audited); shows the kind and "No expiry".
+**Stock adjust:** search the batch list (ingredient, batch code, kind), then pick a batch, set the counted quantity with a required reason (audited); shows the kind and "No expiry".
 
 Every create / update / delete here writes an audit log entry.
 
@@ -103,6 +104,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 9. Platform
 
+- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
 - **Timezone:** stored in UTC, calculated in Asia/Bangkok.
