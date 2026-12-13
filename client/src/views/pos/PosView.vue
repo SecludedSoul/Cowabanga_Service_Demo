@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
+import CashModal from '@/components/CashModal.vue';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
@@ -80,15 +81,33 @@ function onOptions(o: LineOptions) {
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 
-async function sendToKitchen() {
+// --- cash calculator: opened for cash that is paid now (Pay Now) or when a Pay Later order is settled ---
+const cashFor = ref<{ total: number; title: string; confirmLabel: string; done: (change: number) => Promise<void> } | null>(null);
+const changeNote = (change: number) => (change > 0 ? ` · Change ${formatTHBLong(change)}` : '');
+
+function startSend() {
+  if (!cart.lines.length || cart.submitting) return;
+  if (cart.payNow && cart.paymentMethod === 'CASH') {
+    cashFor.value = { total: cart.total, title: 'Take cash', confirmLabel: 'Received · Send to Kitchen', done: (change) => sendToKitchen(change) };
+  } else {
+    void sendToKitchen();
+  }
+}
+function onCash(result: { received: number; change: number }) {
+  const job = cashFor.value;
+  cashFor.value = null;
+  if (job) void job.done(result.change);
+}
+
+async function sendToKitchen(change = 0) {
   if (!cart.lines.length || cart.submitting) return;
   try {
     const { order, stockWarnings } = await cart.submit();
     if (stockWarnings.length) {
       const names = stockWarnings.map((w) => w.ingredientName).join(', ');
-      showToast('warning', `${order.orderNumber} sent. Stock records short on: ${names}`, 6000);
+      showToast('warning', `${order.orderNumber} sent. Stock records short on: ${names}${changeNote(change)}`, 8000);
     } else {
-      showToast('success', `${order.orderNumber} sent to Kitchen Display`);
+      showToast('success', `${order.orderNumber} sent to Kitchen Display${changeNote(change)}`, change > 0 ? 8000 : 3500);
     }
   } catch (e) {
     showToast('error', errorText(e), 5000);
@@ -110,7 +129,20 @@ async function run(order: Order, fn: () => Promise<void>) {
     busyOrder.value = null;
   }
 }
-const settle = (o: Order) => run(o, () => orders.pay(o.id, payMethodFor.value[o.id] ?? o.paymentMethod));
+const paidWith = (o: Order) => payMethodFor.value[o.id] ?? o.paymentMethod;
+const pay = (o: Order, change = 0) =>
+  run(o, async () => {
+    await orders.pay(o.id, paidWith(o));
+    if (change > 0) showToast('success', `${o.orderNumber} paid${changeNote(change)}`, 8000);
+  });
+// Cash settles through the calculator; other methods are marked paid straight away.
+function settle(o: Order) {
+  if (paidWith(o) === 'CASH') {
+    cashFor.value = { total: o.totalAmount, title: `Take cash · ${o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(o, change) };
+  } else {
+    void pay(o);
+  }
+}
 const handOver = (o: Order) => run(o, () => orders.complete(o.id));
 
 const statusLabel = (o: Order) =>
@@ -272,7 +304,7 @@ onBeforeUnmount(() => {
             type="button"
             :disabled="!cart.lines.length || cart.submitting"
             class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
-            @click="sendToKitchen"
+            @click="startSend"
           >
             <span class="material-symbols-outlined" aria-hidden="true">skillet</span>
             {{ cart.submitting ? 'Sending…' : 'Send Order to Kitchen' }}
@@ -290,6 +322,8 @@ onBeforeUnmount(() => {
         </div>
       </aside>
     </main>
+
+    <CashModal v-if="cashFor" :total="cashFor.total" :title="cashFor.title" :confirm-label="cashFor.confirmLabel" @close="cashFor = null" @confirm="onCash" />
 
     <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" :add-ons="addOnItems" @close="optionsFor = null" @confirm="onOptions" />
 
