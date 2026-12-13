@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
+import { useScrollLockWhile } from '@/lib/scrollLock';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
@@ -116,6 +117,7 @@ async function sendToKitchen(change = 0) {
 
 // --- active orders drawer ---
 const drawerOpen = ref(false);
+useScrollLockWhile(drawerOpen);
 const payMethodFor = ref<Record<string, PaymentMethod>>({});
 const busyOrder = ref<string | null>(null);
 
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
 
     <!-- Active orders drawer -->
     <div v-if="drawerOpen" class="fixed inset-0 z-40 flex justify-end">
-      <div class="absolute inset-0 bg-black/60" @click="drawerOpen = false"></div>
+      <div class="absolute inset-0 bg-black/60 touch-none" @click="drawerOpen = false"></div>
       <section aria-label="Active Orders" class="relative w-full max-w-[460px] h-full bg-dark-surface-container-low border-l border-dark-outline-variant flex flex-col">
         <div class="p-gutter-lg flex items-center justify-between border-b border-dark-outline-variant">
           <div class="flex flex-col">
