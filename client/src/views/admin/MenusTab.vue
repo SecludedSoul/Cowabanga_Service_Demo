@@ -164,7 +164,7 @@ const summary = (m: AdminMenu) =>
     ? 'Uses the recipes of the two flavours picked (half each)'
     : m.recipe.length ? m.recipe.map((r) => `${r.ingredientName} ${r.quantityRequired}${r.unit}`).join(', ') : 'No recipe: stock will not be deducted';
 const search = ref('');
-const shownMenus = computed(() => menus.value.filter((m) => matchesQuery(search.value, m.name, catLabel[m.category], m.isHalfHalf ? 'half & half' : '', m.description)));
+const shownMenus = computed(() => menus.value.filter((m) => matchesQuery(search.value, m.name, catLabel[m.category], m.isHalfHalf ? 'half & half' : '', m.needsKitchen || m.category === 'ADD_ON' ? '' : 'counter only no kitchen', m.description)));
 const pizzaCount = computed(() => menus.value.filter((m) => m.category === 'SIGNATURE_PIZZA').length);
 const catLabel = { SIGNATURE_PIZZA: 'Pizza', DRINK: 'Drink', ADD_ON: 'Add-on' } as const;
 
@@ -189,7 +189,7 @@ onMounted(load);
               <div class="flex items-center gap-gutter-sm">
                 <img v-if="m.imageUrl && !failedImg.has(m.id)" :src="m.imageUrl" alt="" class="w-10 h-10 rounded-full object-cover" @error="failedImg.add(m.id)" />
                 <span v-else class="w-10 h-10 rounded-full bg-dark-surface-container-high flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">{{ m.category === 'DRINK' ? 'local_drink' : m.category === 'ADD_ON' ? 'water_drop' : 'local_pizza' }}</span></span>
-                <div class="min-w-0"><div class="font-title text-title-md truncate" :class="m.id === selectedId ? 'text-brand-yellow' : ''">{{ m.name }}</div><div class="font-label text-label-sm text-dark-on-surface-variant">{{ catLabel[m.category] }}<template v-if="m.isHalfHalf"> · Half &amp; Half</template></div></div>
+                <div class="min-w-0"><div class="font-title text-title-md truncate" :class="m.id === selectedId ? 'text-brand-yellow' : ''">{{ m.name }}</div><div class="font-label text-label-sm text-dark-on-surface-variant">{{ catLabel[m.category] }}<template v-if="m.isHalfHalf"> · Half &amp; Half</template><template v-if="!m.needsKitchen && m.category !== 'ADD_ON'"> · Counter only</template></div></div>
               </div>
             </td>
             <td class="py-gutter-sm pr-gutter-sm font-title text-title-md tabular-nums whitespace-nowrap">{{ priceText(m) }}</td>

@@ -38,6 +38,7 @@ const menuDto = (m: MenuWithRecipe) => ({
   imageUrl: m.imageUrl,
   isActive: m.isActive,
   isHalfHalf: m.isHalfHalf,
+  needsKitchen: m.needsKitchen,
   sizes: m.sizes.map((s) => ({ size: s.size, price: s.price.toNumber(), portionFactor: s.portionFactor.toNumber(), isActive: s.isActive })),
   recipe: m.recipeItems
     .map((r) => ({
@@ -63,10 +64,11 @@ const menuBody = z.object({
   imageUrl: imageUrl.optional(),
   isActive: z.boolean().optional(),
   isHalfHalf: z.boolean().optional(),
+  needsKitchen: z.boolean().optional(),
 });
 
-function snapshot(m: { name: string; category: string; description: string | null; price: Prisma.Decimal; imageUrl: string | null; isActive: boolean; isHalfHalf: boolean }) {
-  return { name: m.name, category: m.category, description: m.description, price: m.price.toString(), imageUrl: m.imageUrl, isActive: m.isActive, isHalfHalf: m.isHalfHalf };
+function snapshot(m: { name: string; category: string; description: string | null; price: Prisma.Decimal; imageUrl: string | null; isActive: boolean; isHalfHalf: boolean; needsKitchen: boolean }) {
+  return { name: m.name, category: m.category, description: m.description, price: m.price.toString(), imageUrl: m.imageUrl, isActive: m.isActive, isHalfHalf: m.isHalfHalf, needsKitchen: m.needsKitchen };
 }
 
 const HALF_HALF_RULE = 'Half & Half must be a signature pizza';
@@ -76,7 +78,7 @@ adminRouter.post('/menus', async (req, res) => {
   if (b.isHalfHalf && b.category !== 'SIGNATURE_PIZZA') throw new HttpError(400, HALF_HALF_RULE);
   const created = await prisma.$transaction(async (tx) => {
     const m = await tx.menuItem.create({
-      data: { name: b.name, category: b.category, description: b.description ?? null, price: dec(b.price), imageUrl: b.imageUrl ?? null, isActive: b.isActive ?? true, isHalfHalf: b.isHalfHalf ?? false },
+      data: { name: b.name, category: b.category, description: b.description ?? null, price: dec(b.price), imageUrl: b.imageUrl ?? null, isActive: b.isActive ?? true, isHalfHalf: b.isHalfHalf ?? false, needsKitchen: b.needsKitchen ?? true },
       include: menuInclude,
     });
     await tx.auditLog.create({
@@ -107,6 +109,7 @@ adminRouter.patch('/menus/:id', async (req, res) => {
         imageUrl: b.imageUrl,
         isActive: b.isActive,
         isHalfHalf: b.isHalfHalf,
+        needsKitchen: b.needsKitchen,
         price: b.price === undefined ? undefined : dec(b.price),
       },
       include: menuInclude,

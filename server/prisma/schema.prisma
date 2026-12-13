@@ -137,18 +137,21 @@ model User {
 // ==========================================
 
 model MenuItem {
-  id          String       @id @default(uuid())
-  name        String       @unique
-  category    MenuCategory @default(SIGNATURE_PIZZA)
-  description String?
-  price       Decimal      @db.Decimal(10, 2)
-  imageUrl    String?      @map("image_url")
-  isActive    Boolean      @default(true) @map("is_active")
+  id           String       @id @default(uuid())
+  name         String       @unique
+  category     MenuCategory @default(SIGNATURE_PIZZA)
+  description  String?
+  price        Decimal      @db.Decimal(10, 2)
+  imageUrl     String?      @map("image_url")
+  isActive     Boolean      @default(true) @map("is_active")
   // Half & Half is a normal priced menu item (price per size in menu_item_sizes) with no recipe of its own:
   // the order line names the two flavours and stock is deducted 50/50 from their recipes.
-  isHalfHalf  Boolean      @default(false) @map("is_half_half")
-  createdAt   DateTime     @default(now()) @map("created_at")
-  updatedAt   DateTime     @updatedAt @map("updated_at")
+  isHalfHalf   Boolean      @default(false) @map("is_half_half")
+  // false = the kitchen never sees this item (water, canned drinks). An order made only of such items skips the
+  // kitchen entirely: it starts as READY and is handed over at the counter.
+  needsKitchen Boolean      @default(true) @map("needs_kitchen")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
 
   recipeItems     RecipeItem[]
   sizes           MenuItemSize[]
@@ -252,6 +255,9 @@ model OrderItem {
   size              PizzaSize?
   // Add-on rows (category ADD_ON) point at the pizza line they were ticked for; null for normal lines.
   parentItemId      String?    @map("parent_item_id")
+  // Snapshot of menu_items.needs_kitchen when the order was made (an add-on copies its pizza's value), so
+  // flipping the switch later never changes how old orders are shown.
+  needsKitchen      Boolean    @default(true) @map("needs_kitchen")
   halfAMenuItemId   String?    @map("half_a_menu_item_id")
   halfBMenuItemId   String?    @map("half_b_menu_item_id")
 

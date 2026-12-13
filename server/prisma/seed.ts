@@ -122,10 +122,10 @@ async function main() {
     { name: 'Pepperoni', category: MenuCategory.SIGNATURE_PIZZA, price: 340, description: 'Classic New York style pepperoni & mozzarella' },
     { name: 'Hawaiian', category: MenuCategory.SIGNATURE_PIZZA, price: 350, description: 'Smoked ham, sweet pineapple & mozzarella' },
     { name: 'Pizza GG', category: MenuCategory.SIGNATURE_PIZZA, price: 340, description: 'Meatless garden greens & roasted vegetables' },
-    { name: 'Yuzu Craft Soda', category: MenuCategory.DRINK, price: 85, description: 'Chilled craft yuzu sparkling soda' },
+    { name: 'Yuzu Craft Soda', category: MenuCategory.DRINK, price: 85, description: 'Chilled craft yuzu sparkling soda', needsKitchen: false },
     { name: 'Spicy Honey Dip', category: MenuCategory.ADD_ON, price: 45, description: 'House-infused chili honey dipping cup' },
     { name: 'Extra Mozzarella', category: MenuCategory.ADD_ON, price: 60, description: 'Extra Fior di Latte on top' },
-    { name: 'Drinking Water', category: MenuCategory.DRINK, price: 20, description: 'Chilled drinking water, 600 ml' },
+    { name: 'Drinking Water', category: MenuCategory.DRINK, price: 20, description: 'Chilled drinking water, 600 ml', needsKitchen: false },
   ];
 
   const menus: Record<string, string> = {};

@@ -4,7 +4,7 @@ import LiffShell from '@/components/liff/LiffShell.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
 import { groupOrderItems } from '@/lib/orderItems';
-import { elapsed } from '@/lib/format';
+import { bangkokClock, elapsed } from '@/lib/format';
 import type { Order } from '@/lib/types';
 import { useOrderAlerts } from '@/lib/orderAlerts';
 import { useOrdersStore } from '@/stores/orders';
@@ -20,7 +20,16 @@ let tick: number | undefined;
 const error = ref('');
 const busy = ref<string | null>(null);
 // Handed-over orders that still await payment belong to the cashier, not the kitchen.
-const active = computed(() => orders.byAge.filter((o) => o.orderStatus !== 'COMPLETED'));
+// Orders with nothing to cook (e.g. only water) never show here: they start as READY at the counter.
+const active = computed(() => orders.byAge.filter((o) => o.orderStatus !== 'COMPLETED' && o.needsKitchen));
+// Queue number = place in the work line, oldest first (the newest order sits at the bottom). Ready orders are done, so they get none.
+const queue = computed(() => {
+  const map = new Map<string, number>();
+  let n = 0;
+  for (const o of active.value) if (o.orderStatus !== 'READY') map.set(o.id, ++n);
+  return map;
+});
+const kitchenItems = (o: Order) => groupOrderItems(o.items.filter((i) => i.needsKitchen));
 
 async function run(order: Order, fn: () => Promise<void>) {
   busy.value = order.id;
@@ -115,8 +124,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div class="-mt-gutter-xs flex items-center gap-gutter-sm font-label text-label-md tabular-nums">
+        <span v-if="queue.get(o.id)" class="px-gutter-sm py-[2px] rounded-full bg-brand-yellow text-on-brand-yellow">Queue {{ queue.get(o.id) }}</span>
+        <span class="text-dark-on-surface-variant">In at {{ bangkokClock(new Date(o.createdAt)) }}</span>
+      </div>
+
       <ul class="flex flex-col gap-gutter-xs border-y border-dark-outline-variant py-gutter-sm">
-        <li v-for="g in groupOrderItems(o.items)" :key="g.item.id" class="font-title text-title-md">
+        <li v-for="g in kitchenItems(o)" :key="g.item.id" class="font-title text-title-md">
           {{ g.item.quantity }}× {{ g.item.name }}
           <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md font-body text-body-md text-brand-yellow">+ {{ a.name }}</span>
         </li>
