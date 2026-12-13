@@ -167,7 +167,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col">
+  <!-- On iPad-sized screens the page itself never scrolls: the header stays put, the menu scrolls on its own and the cart keeps its pay button in view. dvh = the visible height even with the browser toolbar showing. -->
+  <div class="min-h-screen md:min-h-0 md:h-dvh md:overflow-hidden flex flex-col">
     <!-- Header -->
     <header class="sticky top-0 z-30 bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
       <div class="flex items-center gap-gutter-md">
@@ -199,9 +200,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main class="flex-1 grid grid-cols-1 md:grid-cols-[65fr_35fr] items-stretch">
+    <main class="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[65fr_35fr] md:grid-rows-[minmax(0,1fr)] items-stretch">
       <!-- Menu -->
-      <section aria-label="Menu Catalog" class="p-gutter-lg bg-dark-surface flex flex-col gap-gutter-lg md:border-r border-dark-outline-variant">
+      <section aria-label="Menu Catalog" class="p-gutter-lg bg-dark-surface flex flex-col gap-gutter-lg md:border-r border-dark-outline-variant md:min-h-0 md:overflow-y-auto overscroll-contain">
         <div class="flex flex-wrap items-center gap-gutter-sm" role="tablist" aria-label="Menu Categories">
           <button
             v-for="c in categories"
@@ -226,8 +227,8 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- Cart -->
-      <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-lg md:sticky md:top-[73px] md:h-[calc(100vh-73px)]">
-        <div class="flex flex-col gap-gutter-md min-h-0 flex-1">
+      <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-md md:min-h-0 md:overflow-y-auto overscroll-contain">
+        <div class="flex flex-col gap-gutter-md min-h-[160px] flex-1">
           <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant shrink-0">
             <div class="flex flex-col">
               <span class="font-label text-label-sm text-brand-yellow uppercase">Current order</span>
@@ -264,13 +265,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="flex flex-col gap-gutter-md pt-gutter-md border-t border-dark-outline-variant shrink-0">
+        <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant shrink-0">
           <div class="flex flex-col gap-gutter-xs">
             <div class="flex items-center justify-between">
-              <span class="text-dark-on-surface-variant">Subtotal</span>
-              <span class="font-title text-title-md tabular-nums">{{ formatTHBLong(cart.total) }}</span>
-            </div>
-            <div class="flex items-center justify-between pt-gutter-xs">
               <span class="font-title text-title-lg">Total</span>
               <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.total) }}</span>
             </div>
