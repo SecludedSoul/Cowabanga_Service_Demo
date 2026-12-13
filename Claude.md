@@ -50,6 +50,9 @@
 ### Cash calculator (POS)
 * `components/CashModal.vue`: opens from `PosView.vue` for CASH when the order is paid now (before `cart.submit()`) and when a Pay Later order is marked paid in the drawer. Amounts are compared in whole satang (no float errors). Cancel returns to the cart/drawer without sending or paying. The received amount and change are display-only: nothing is stored (no schema change); storing them (for a till reconciliation report) would need new columns on `orders` and the user's go-ahead.
 
+### Sign out
+* `lib/session.ts` `signOutAndLeave(router)` is the only sign-out path: disconnects the order stream, empties the orders list and the cart, calls `/auth/logout`, goes to `/login`. Buttons: POS header, `DesktopShell` sidebar, `LiffShell` header. On `/liff/*` the router guard signs in again on the next visit (real LIFF identity, or `MOCK_STAFF[0]` in mock mode), so sign-out there mainly ends a password session or hands a shared device over.
+
 ### Production data rules
 * The seed is NOT run on Railway and never overwrites existing rows (`update: {}`); migrations carry the schema only. Change production menus/ingredients either in `/admin` or with `catalog-sync.ts` (always run the dry run first; `replace --apply` deletes catalogue rows that history does not reference and hides the ones it does).
 * To run it against production: set `DATABASE_URL` to the Railway **public** URL for that one command only, never write the URL into a file in the repo, and never run `--apply` without the user's go-ahead.

@@ -103,6 +103,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 9. Platform
 
+- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
 - **Timezone:** stored in UTC, calculated in Asia/Bangkok.

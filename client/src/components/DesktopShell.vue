@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
+import { signOutAndLeave } from '@/lib/session';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -22,10 +23,7 @@ const visible = computed(() =>
   }),
 );
 
-async function signOut() {
-  await auth.logout();
-  await router.push('/login');
-}
+const signOut = () => signOutAndLeave(router);
 </script>
 
 <template>
