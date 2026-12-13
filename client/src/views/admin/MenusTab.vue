@@ -168,15 +168,26 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
+  <div class="flex flex-col gap-gutter-md">
+    <!-- Creating a menu item is its own action: a bar of its own above the catalog and the edit panel, part of neither. -->
+    <div class="flex items-center justify-between gap-gutter-md p-gutter-md rounded-xl border border-dashed border-brand-yellow bg-dark-surface-container-lowest">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">restaurant_menu</span>
+        <div class="flex flex-col min-w-0">
+          <span class="font-title text-title-md">Need a new pizza, drink or add-on?</span>
+          <span class="font-body text-body-sm text-dark-on-surface-variant">Create it here, then set its sizes and recipe on the right.</span>
+        </div>
+      </div>
+      <button type="button" class="min-h-[56px] px-gutter-xl shrink-0 rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition flex items-center gap-gutter-sm" @click="modal = { menu: null }">
+        <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+        Add New Menu
+      </button>
+    </div>
+
+    <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
     <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="POS catalog">
       <div class="flex items-center justify-between gap-gutter-md">
         <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2><span class="font-label text-label-sm text-dark-on-surface-variant">{{ menus.length }} menu items · {{ pizzaCount }} signature pizzas</span></div>
-        <!-- Its own, clearly visible action: creating a menu item is separate from editing the selected one on the right. -->
-        <button type="button" class="min-h-[56px] px-gutter-xl shrink-0 rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition flex items-center gap-gutter-sm" @click="modal = { menu: null }">
-          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
-          Add New Menu
-        </button>
       </div>
       <table class="w-full text-left">
         <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
@@ -264,6 +275,7 @@ onMounted(load);
       </template>
       <p v-else class="text-dark-on-surface-variant">Select a menu item.</p>
     </aside>
+    </div>
 
     <MenuModal v-if="modal" :menu="modal.menu" @close="modal = null" @saved="onModalSaved" />
   </div>
