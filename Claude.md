@@ -47,6 +47,9 @@
 * `/liff/orders` has a "New-order alerts" switch (`lib/orderAlerts.ts`). On, each `order.created` SSE event (and any NEW order found after an SSE reconnect) plays a two-note chime, vibrates, shows a banner, flashes the tab title when hidden, and shows a browser Notification when the page is hidden and permission is granted. The screen wake lock keeps a tablet awake. The cashier POS does not alert (the orders store only announces when the kitchen view passes a handler).
 * **Limits (browser rules, not bugs):** sound needs a tap first (a stored "on" re-arms on the first tap after a reload, the card then says "Tap to unlock sound"); the page must stay open and the phone unlocked; iOS Safari and LINE's in-app browser have no Notification API (chime + banner still work). Alerts with the app closed or the screen locked need Web Push (service worker + VAPID keys + server sender): not built.
 
+### Cash calculator (POS)
+* `components/CashModal.vue`: opens from `PosView.vue` for CASH when the order is paid now (before `cart.submit()`) and when a Pay Later order is marked paid in the drawer. Amounts are compared in whole satang (no float errors). Cancel returns to the cart/drawer without sending or paying. The received amount and change are display-only: nothing is stored (no schema change); storing them (for a till reconciliation report) would need new columns on `orders` and the user's go-ahead.
+
 ### Production data rules
 * The seed is NOT run on Railway and never overwrites existing rows (`update: {}`); migrations carry the schema only. Change production menus/ingredients either in `/admin` or with `catalog-sync.ts` (always run the dry run first; `replace --apply` deletes catalogue rows that history does not reference and hides the ones it does).
 * To run it against production: set `DATABASE_URL` to the Railway **public** URL for that one command only, never write the URL into a file in the repo, and never run `--apply` without the user's go-ahead.
