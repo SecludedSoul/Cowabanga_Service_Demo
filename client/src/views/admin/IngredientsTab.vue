@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { api, ApiError } from '@/lib/api';
 import { INGREDIENT_TYPES, TYPE_HINT, TYPE_LABEL, tracksExpiry } from '@/lib/types';
 import type { AdminIngredient, IngredientType } from '@/lib/types';
+import SearchBox from '@/components/SearchBox.vue';
+import { matchesQuery } from '@/lib/search';
 
 const rows = ref<AdminIngredient[]>([]);
 const original = ref<Record<string, string>>({});
@@ -10,6 +12,7 @@ const error = ref('');
 const ok = ref('');
 const busy = ref<string | null>(null);
 const filter = ref<IngredientType | 'ALL'>('ALL');
+const search = ref('');
 const fresh = reactive({ name: '', type: 'RAW' as IngredientType, unit: 'g', minStockThreshold: 0, defaultShelfLifeDays: 3, alertBeforeExpiryDays: 1 });
 
 const key = (r: AdminIngredient) => JSON.stringify([r.type, r.unit, r.minStockThreshold, r.defaultShelfLifeDays, r.alertBeforeExpiryDays, r.isActive]);
@@ -20,7 +23,7 @@ const msg = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reac
 const typeOrder = (t: IngredientType) => INGREDIENT_TYPES.indexOf(t);
 const visible = computed(() =>
   rows.value
-    .filter((r) => filter.value === 'ALL' || r.type === filter.value)
+    .filter((r) => (filter.value === 'ALL' || r.type === filter.value) && matchesQuery(search.value, r.name, TYPE_LABEL[r.type], r.unit))
     .sort((a, b) => typeOrder(a.type) - typeOrder(b.type) || a.name.localeCompare(b.name)),
 );
 const countOf = (t: IngredientType | 'ALL') => (t === 'ALL' ? rows.value.length : rows.value.filter((r) => r.type === t).length);
@@ -115,6 +118,8 @@ onMounted(load);
   <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="Stock items and shelf life">
     <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Ingredient master</span><h2 class="font-headline text-headline-md uppercase">Stock items &amp; shelf-life</h2></div>
 
+    <SearchBox v-model="search" placeholder="Search ingredients (name, kind, unit)…" label="Search ingredients" />
+
     <!-- Kind filter: Raw / Prep / Resale / Supplies -->
     <div class="flex flex-col gap-gutter-xs">
       <div class="flex flex-wrap gap-gutter-sm" role="tablist" aria-label="Kind of stock item">
@@ -153,7 +158,7 @@ onMounted(load);
             <button type="button" :disabled="busy === r.id" :aria-label="`Delete ${r.name}`" title="Delete" class="ml-gutter-xs w-10 h-10 rounded-full inline-flex items-center justify-center align-middle text-dark-on-surface-variant hover:text-danger hover:bg-dark-surface-container-highest disabled:opacity-40" @click="remove(r)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
           </td>
         </tr>
-        <tr v-if="!visible.length"><td colspan="8" class="py-gutter-lg text-center text-dark-on-surface-variant">Nothing in this group yet. Add one below.</td></tr>
+        <tr v-if="!visible.length"><td colspan="8" class="py-gutter-lg text-center text-dark-on-surface-variant">{{ search ? `No ingredient matches “${search}”${filter === 'ALL' ? '' : ' in this group'}.` : 'Nothing in this group yet. Add one below.' }}</td></tr>
       </tbody>
     </table>
 

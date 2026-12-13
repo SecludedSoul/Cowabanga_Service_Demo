@@ -6,6 +6,8 @@ import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import { useScrollLockWhile } from '@/lib/scrollLock';
 import { signOutAndLeave } from '@/lib/session';
+import SearchBox from '@/components/SearchBox.vue';
+import { matchesQuery } from '@/lib/search';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { ApiError } from '@/lib/api';
@@ -33,8 +35,11 @@ const categories: Array<{ key: 'ALL' | MenuCategory; label: string }> = [
 const activeCategory = ref<'ALL' | MenuCategory>('ALL');
 // Add-ons are not sold on their own: they are ticked in the pizza options window.
 const addOnItems = computed(() => menu.items.filter((m) => m.category === 'ADD_ON'));
+const search = ref('');
 const visibleMenu = computed(() =>
-  menu.items.filter((m) => m.category !== 'ADD_ON' && (activeCategory.value === 'ALL' || m.category === activeCategory.value)),
+  menu.items.filter(
+    (m) => m.category !== 'ADD_ON' && (activeCategory.value === 'ALL' || m.category === activeCategory.value) && matchesQuery(search.value, m.name, m.description),
+  ),
 );
 
 const methods: Array<{ key: PaymentMethod; label: string }> = [
@@ -224,7 +229,9 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
+        <SearchBox v-model="search" placeholder="Search menu…" label="Search menu" large />
         <p v-if="menu.loading && !menu.items.length" class="text-dark-on-surface-variant">Loading menu…</p>
+        <p v-else-if="!visibleMenu.length" class="text-dark-on-surface-variant text-center py-gutter-xl">{{ search ? `No menu item matches “${search}”.` : 'Nothing in this category.' }}</p>
         <div class="grid grid-cols-2 gap-gutter-md">
           <MenuCard v-for="m in visibleMenu" :key="m.id" :menu="m" @add="pick" />
         </div>

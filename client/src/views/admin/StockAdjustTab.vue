@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { api, ApiError } from '@/lib/api';
 import { TYPE_LABEL } from '@/lib/types';
 import type { AdminBatch } from '@/lib/types';
+import SearchBox from '@/components/SearchBox.vue';
+import { matchesQuery } from '@/lib/search';
 
 const batches = ref<AdminBatch[]>([]);
 const selectedId = ref('');
@@ -11,6 +13,8 @@ const reason = ref('');
 const busy = ref(false);
 const toast = ref<{ ok: boolean; text: string } | null>(null);
 
+const search = ref('');
+const shownBatches = computed(() => batches.value.filter((b) => matchesQuery(search.value, b.ingredientName, b.batchCode, TYPE_LABEL[b.type])));
 const selected = computed(() => batches.value.find((b) => b.id === selectedId.value) ?? null);
 const delta = computed(() =>
   selected.value && newQuantity.value !== null ? Math.round((newQuantity.value - selected.value.remainingQuantity) * 100) / 100 : 0,
@@ -59,17 +63,21 @@ onMounted(load);
   <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
     <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="Active batches">
       <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Live batches</span><h2 class="font-headline text-headline-md uppercase">Pick a batch to correct</h2></div>
+      <SearchBox v-model="search" placeholder="Search batches (ingredient, batch code, kind)…" label="Search batches" />
+      <div class="overflow-y-auto overscroll-contain max-h-[calc(100vh-300px)] min-h-[200px]">
       <table class="w-full text-left">
-        <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Ingredient</th><th class="pb-gutter-sm">Batch</th><th class="pb-gutter-sm text-right">On record</th><th class="pb-gutter-sm text-right">Expires</th></tr></thead>
+        <thead class="sticky top-0 bg-dark-surface-container-low z-10"><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Ingredient</th><th class="pb-gutter-sm">Batch</th><th class="pb-gutter-sm text-right">On record</th><th class="pb-gutter-sm text-right">Expires</th></tr></thead>
         <tbody>
-          <tr v-for="b in batches" :key="b.id" tabindex="0" class="border-b border-dark-outline-variant cursor-pointer" :class="b.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" @click="pick(b)" @keydown.enter="pick(b)">
+          <tr v-for="b in shownBatches" :key="b.id" tabindex="0" class="border-b border-dark-outline-variant cursor-pointer" :class="b.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" @click="pick(b)" @keydown.enter="pick(b)">
             <td class="py-gutter-sm pr-gutter-sm font-title text-title-md" :class="b.id === selectedId ? 'text-brand-yellow' : ''">{{ b.ingredientName }} <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ TYPE_LABEL[b.type] }}</span></td>
             <td class="py-gutter-sm pr-gutter-sm font-body text-body-sm text-dark-on-surface-variant tabular-nums">{{ b.batchCode }}</td>
             <td class="py-gutter-sm pr-gutter-sm text-right font-title text-title-md tabular-nums">{{ b.remainingQuantity }} {{ b.unit }}</td>
             <td class="py-gutter-sm text-right font-body text-body-sm text-dark-on-surface-variant tabular-nums">{{ b.expiresAt ? exp(b.expiresAt) : 'No expiry' }}</td>
           </tr>
+          <tr v-if="!shownBatches.length"><td colspan="4" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No batch matches “${search}”.` : 'No live batches.' }}</td></tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <form class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-gold-border flex flex-col gap-gutter-md sticky top-gutter-lg" @submit.prevent="submit">
