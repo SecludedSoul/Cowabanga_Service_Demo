@@ -72,7 +72,7 @@
 * Next candidate work (user's idea): LINE Messaging API push for new orders (see Roadmap).
 
 ### Roadmap / next steps (not built)
-* **LINE Messaging API for new orders:** `pushFlex` (`server/src/services/line.ts`) and `users.line_user_id` already exist; add a push to on-shift kitchen staff (or a kitchen LINE group) on `order.created`, with a button to `/liff/orders`. Needs a real LINE OA, `LINE_CHANNEL_ACCESS_TOKEN`, staff added as friends, and attention to the monthly push quota. Complements the in-page alerts, which need the page open.
+* **LINE Messaging API for new orders (design agreed in principle, decisions pending: read `docs/LINE-NOTIFY-PLAN.md` before touching it):** `pushFlex` (`server/src/services/line.ts`) and `users.line_user_id` already exist; add a push to on-shift kitchen staff (or a kitchen LINE group) on `order.created`, with a button to `/liff/orders`. Needs a real LINE OA, `LINE_CHANNEL_ACCESS_TOKEN`, staff added as friends, and attention to the monthly push quota. Complements the in-page alerts, which need the page open.
 * **PREP production batches:** make-batch action that FIFO-deducts RAW inputs and creates a PREP batch with its own expiry.
 * **Packaging auto-deduct per order** (boxes per size; not scaled by `portionFactor`).
 * **Web Push** (service worker + VAPID) only if alerts must work with the app closed outside LINE.

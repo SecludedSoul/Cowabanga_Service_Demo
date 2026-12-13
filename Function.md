@@ -116,7 +116,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 10. Not built yet (planned)
 
-- LINE Messaging API push of new orders to on-shift kitchen staff or a kitchen LINE group.
+- LINE Messaging API push of new orders to clocked-in LINE_COOK staff, with a per-menu "send to kitchen" switch so drink-only orders skip the back of house (plan and open decisions: `docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
