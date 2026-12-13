@@ -55,13 +55,15 @@ function replace(menu: AdminMenu) {
   else menus.value.push(menu);
 }
 
-// "Send to kitchen" lives right in the list (no need to open Edit): off = counter-only item (water, cans).
-async function toggleKitchen(m: AdminMenu) {
+// "Send to kitchen" is a tick box in the right-hand panel (not part of the Edit dialog): off = counter-only item (water, cans).
+async function toggleKitchen(m: AdminMenu, e?: Event) {
   try {
     replace((await api<{ menu: AdminMenu }>(`/admin/menus/${m.id}`, { method: 'PATCH', body: { needsKitchen: !m.needsKitchen } })).menu);
     say(true, m.needsKitchen ? `${m.name}: now counter-only, the kitchen will not see it` : `${m.name}: now sent to the kitchen`);
-  } catch (e) {
-    say(false, msg(e));
+  } catch (err) {
+    // Put the tick back where it was: the save failed.
+    if (e?.target instanceof HTMLInputElement) e.target.checked = m.needsKitchen;
+    say(false, msg(err));
   }
 }
 
@@ -192,7 +194,7 @@ onMounted(load);
       <!-- Scrolls on its own, so the Add New Menu button below stays in view however long the menu is. -->
       <div class="overflow-y-auto overscroll-contain max-h-[calc(100vh-380px)] min-h-[260px] -mx-gutter-xs px-gutter-xs">
       <table class="w-full text-left">
-        <thead class="sticky top-0 bg-dark-surface-container-low z-10"><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-center">Send to kitchen</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
+        <thead class="sticky top-0 bg-dark-surface-container-low z-10"><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
         <tbody>
           <tr v-for="m in shownMenus" :key="m.id" class="border-b border-dark-outline-variant cursor-pointer transition-colors" :class="m.id === selectedId ? 'bg-dark-surface-container-high' : 'hover:bg-dark-surface-container'" tabindex="0" @click="selectedId = m.id" @keydown.enter="selectedId = m.id">
             <td class="py-gutter-sm pr-gutter-sm">
@@ -204,12 +206,6 @@ onMounted(load);
             </td>
             <td class="py-gutter-sm pr-gutter-sm font-title text-title-md tabular-nums whitespace-nowrap">{{ priceText(m) }}</td>
             <td class="py-gutter-sm pr-gutter-sm font-body text-body-sm text-dark-on-surface-variant max-w-[260px]">{{ summary(m) }}</td>
-            <td class="py-gutter-sm text-center">
-              <span v-if="m.category === 'ADD_ON'" class="font-label text-label-sm text-dark-on-surface-variant" title="An add-on is made together with its pizza">With pizza</span>
-              <button v-else type="button" role="switch" :aria-checked="m.needsKitchen" :aria-label="`${m.name} sent to kitchen`" class="relative w-12 h-7 rounded-full transition-colors" :class="m.needsKitchen ? 'bg-brand-yellow' : 'bg-dark-surface-container-highest'" @click.stop="toggleKitchen(m)">
-                <span class="absolute top-1 w-5 h-5 rounded-full transition-all" :class="m.needsKitchen ? 'left-6 bg-on-brand-yellow' : 'left-1 bg-dark-on-surface-variant'"></span>
-              </button>
-            </td>
             <td class="py-gutter-sm text-right">
               <button type="button" role="switch" :aria-checked="m.isActive" :aria-label="`${m.name} active`" class="relative w-12 h-7 rounded-full transition-colors" :class="m.isActive ? 'bg-brand-yellow' : 'bg-dark-surface-container-highest'" @click.stop="toggleActive(m)">
                 <span class="absolute top-1 w-5 h-5 rounded-full transition-all" :class="m.isActive ? 'left-6 bg-on-brand-yellow' : 'left-1 bg-dark-on-surface-variant'"></span>
@@ -221,7 +217,7 @@ onMounted(load);
               </button>
             </td>
           </tr>
-          <tr v-if="!shownMenus.length"><td colspan="6" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No menu item matches “${search}”.` : 'No menu items yet.' }}</td></tr>
+          <tr v-if="!shownMenus.length"><td colspan="5" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No menu item matches “${search}”.` : 'No menu items yet.' }}</td></tr>
         </tbody>
       </table>
       </div>
@@ -241,6 +237,11 @@ onMounted(load);
           <p class="font-body text-body-sm text-dark-on-surface-variant">Selected: <span class="text-dark-on-surface">{{ selected.name }}</span> · {{ priceText(selected) }}</p>
           <button type="button" class="min-h-[36px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow font-label text-label-sm" @click="modal = { menu: selected }">Edit details</button>
         </div>
+        <p v-if="selected.category === 'ADD_ON'" class="font-body text-body-sm text-dark-on-surface-variant">An add-on is made together with its pizza, so it follows the pizza's kitchen setting.</p>
+        <label v-else class="p-gutter-md rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-start gap-gutter-sm min-h-[44px] cursor-pointer">
+          <input type="checkbox" :checked="selected.needsKitchen" class="mt-1 w-5 h-5 accent-[#FFD000]" :aria-label="`${selected.name} sent to kitchen`" @change="toggleKitchen(selected, $event)" />
+          <span class="flex flex-col"><span class="font-label text-label-md">Send to kitchen</span><span class="font-body text-body-sm text-dark-on-surface-variant">Ticked: the kitchen sees this item. Not ticked (water, cans): it never reaches the kitchen, and an order made only of such items goes straight to Ready. Saves as soon as you tick it.</span></span>
+        </label>
 
         <div v-if="selected.category === 'SIGNATURE_PIZZA'" class="p-gutter-md rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm" aria-label="Sizes and prices">
           <div class="flex items-center justify-between gap-gutter-sm">
