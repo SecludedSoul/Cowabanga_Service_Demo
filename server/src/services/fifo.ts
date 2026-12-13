@@ -127,3 +127,32 @@ export async function deductStockFifo(
 
   return warnings;
 }
+
+/**
+ * Give an order's stock back (used when a rejection is confirmed): every AUTO_DEDUCT row of the order is put back
+ * into the same batch it came from and logged as an ORDER_RESTORE row. A depleted batch becomes ACTIVE again.
+ * Safe to call twice: it does nothing when the order already has restore rows. MUST run inside the caller's transaction.
+ * Returns how many deduction rows were restored.
+ */
+export async function restoreOrderStock(tx: Prisma.TransactionClient, p: { orderId: string; actorId: string; reason: string }): Promise<number> {
+  const already = await tx.stockTransaction.count({ where: { orderId: p.orderId, type: 'ORDER_RESTORE' } });
+  if (already > 0) return 0;
+  const deductions = await tx.stockTransaction.findMany({
+    where: { orderId: p.orderId, type: 'AUTO_DEDUCT', batchId: { not: null } },
+    orderBy: { createdAt: 'asc' },
+  });
+  for (const d of deductions) {
+    const qty = d.quantityDelta.neg(); // deductions are negative
+    if (qty.lte(0)) continue;
+    const batch = await tx.inventoryBatch.findUnique({ where: { id: d.batchId! }, select: { status: true } });
+    if (!batch) continue;
+    await tx.inventoryBatch.update({
+      where: { id: d.batchId! },
+      data: { remainingQuantity: { increment: qty }, ...(batch.status === 'DEPLETED' ? { status: 'ACTIVE' } : {}) },
+    });
+    await tx.stockTransaction.create({
+      data: { ingredientId: d.ingredientId, batchId: d.batchId, orderId: p.orderId, type: 'ORDER_RESTORE', quantityDelta: qty, reason: p.reason, actorId: p.actorId },
+    });
+  }
+  return deductions.length;
+}

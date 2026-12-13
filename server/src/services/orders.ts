@@ -4,19 +4,25 @@ import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/c
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
 import { SIZE_LABEL } from '../lib/sizes';
-import { deductStockFifo, type StockWarning } from './fifo';
+import { bangkokDateString, shiftDateValue } from '../lib/time';
+import { COUNTER_REJECT_RESOLUTIONS, KITCHEN_REJECT_REASONS, type CounterRejectResolution, type KitchenRejectReason } from '../lib/rejectReasons';
+import { deductStockFifo, restoreOrderStock, type StockWarning } from './fifo';
 import { broadcast } from './sse';
 
 const orderInclude = {
   items: { orderBy: { menuNameSnapshot: 'asc' } },
   cashier: { select: { displayName: true } },
   kitchenAcceptedBy: { select: { displayName: true } },
+  rejectedBy: { select: { displayName: true } },
+  rejectConfirmedBy: { select: { displayName: true } },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithRelations = Order & {
   items: OrderItem[];
   cashier: Pick<User, 'displayName'>;
   kitchenAcceptedBy: Pick<User, 'displayName'> | null;
+  rejectedBy: Pick<User, 'displayName'> | null;
+  rejectConfirmedBy: Pick<User, 'displayName'> | null;
 };
 
 /** JSON shape sent to clients (Decimals -> numbers). */
@@ -34,6 +40,16 @@ export function toOrderDto(o: OrderWithRelations) {
     cashierName: o.cashier.displayName,
     kitchenAcceptedByName: o.kitchenAcceptedBy?.displayName ?? null,
     voidReason: o.voidReason,
+    // Reject flow (all null/empty for a normal order). Codes, plus the people and times, so screens can show the whole story.
+    statusBeforeReject: o.statusBeforeReject,
+    rejectReasons: o.rejectReasons ?? [],
+    rejectNote: o.rejectNote,
+    rejectedByName: o.rejectedBy?.displayName ?? null,
+    rejectedAt: o.rejectedAt,
+    rejectResolution: o.rejectResolution,
+    rejectResolutionNote: o.rejectResolutionNote,
+    rejectConfirmedByName: o.rejectConfirmedBy?.displayName ?? null,
+    rejectConfirmedAt: o.rejectConfirmedAt,
     paidAt: o.paidAt,
     voidedAt: o.voidedAt,
     createdAt: o.createdAt,
@@ -293,7 +309,7 @@ export async function listOrders(scope: 'active' | 'today', todayStart: Date, to
       ? {
           // In-flight orders, plus handed-over orders still waiting for payment (pay-after-service).
           OR: [
-            { orderStatus: { in: ['NEW', 'PREPARING', 'READY'] }, paymentStatus: { not: 'VOID' } },
+            { orderStatus: { in: ['NEW', 'PREPARING', 'READY', 'REJECT_PENDING'] }, paymentStatus: { not: 'VOID' } },
             { orderStatus: 'COMPLETED', paymentStatus: 'UNPAID' },
           ],
         }
@@ -326,12 +342,13 @@ export async function advanceKitchenStatus(orderId: string, to: 'PREPARING' | 'R
 /** Settle a Pay Later order. */
 export async function markPaid(orderId: string, method: PaymentMethod) {
   const result = await prisma.order.updateMany({
-    where: { id: orderId, paymentStatus: 'UNPAID', orderStatus: { not: 'CANCELLED' } },
+    where: { id: orderId, paymentStatus: 'UNPAID', orderStatus: { notIn: ['CANCELLED', 'REJECT_PENDING', 'REJECTED'] } },
     data: { paymentStatus: 'PAID', paymentMethod: method, paidAt: new Date() },
   });
   if (result.count === 0) {
-    const existing = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true } });
+    const existing = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true, orderStatus: true } });
     if (!existing) throw new HttpError(404, 'Order not found');
+    if (existing.orderStatus === 'REJECT_PENDING' || existing.orderStatus === 'REJECTED') throw new HttpError(409, 'This order was rejected by the kitchen: it cannot be paid');
     throw new HttpError(409, `Order payment is already ${existing.paymentStatus}`);
   }
   const dto = await loadOrderDto(orderId);
@@ -369,6 +386,9 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new HttpError(404, 'Order not found');
     if (order.paymentStatus === 'VOID') throw new HttpError(409, 'Order is already void');
+    if (order.orderStatus === 'REJECT_PENDING' || order.orderStatus === 'REJECTED') {
+      throw new HttpError(409, 'This order is in the reject flow: confirm or send it back instead of voiding it');
+    }
 
     await tx.order.update({
       where: { id: orderId },
@@ -393,6 +413,140 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
           previousOrderStatus: order.orderStatus,
           previousPaymentStatus: order.paymentStatus,
         },
+      },
+    });
+  });
+  const dto = await loadOrderDto(orderId);
+  publish(dto, 'order.updated');
+  return dto;
+}
+
+// ---- Reject flow --------------------------------------------------------------------------------------------
+// Kitchen cannot make an order (e.g. an ingredient ran out) -> REJECT_PENDING; the counter then either confirms it
+// (REJECTED, stock returned) or sends it back to the kitchen. Never a void and never a delete: every step is audited.
+
+/** Staff rejecting from the kitchen must be clocked in today (managers and owners are not on the shift grid). */
+async function assertOnShift(actor: { id: string; role: string }) {
+  if (actor.role !== 'STAFF') return;
+  const log = await prisma.attendanceLog.findFirst({
+    where: { staffId: actor.id, clockOutAt: null, status: { not: 'REJECTED' }, shift: { shiftDate: shiftDateValue(bangkokDateString()) } },
+    select: { id: true },
+  });
+  if (!log) throw new HttpError(403, 'Clock in first: only staff who are clocked in can reject an order');
+}
+
+const reasonLabels = (codes: string[]) => codes.map((c) => KITCHEN_REJECT_REASONS[c as KitchenRejectReason] ?? c).join(', ');
+
+/** Kitchen: reject the whole order. Only while it is still being made (NEW / PREPARING). */
+export async function rejectOrder(orderId: string, actor: { id: string; role: string }, reasons: KitchenRejectReason[], note: string | null) {
+  const codes = [...new Set(reasons)];
+  if (codes.includes('OTHER') && (note?.trim().length ?? 0) < 3) throw new HttpError(400, 'Write a short note when the reason is "Other"');
+  await assertOnShift(actor);
+
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: { select: { needsKitchen: true } } } });
+    if (!order) throw new HttpError(404, 'Order not found');
+    if (!order.items.some((i) => i.needsKitchen)) throw new HttpError(409, 'Nothing in this order is made in the kitchen');
+    const moved = await tx.order.updateMany({
+      where: { id: orderId, orderStatus: { in: ['NEW', 'PREPARING'] }, paymentStatus: { not: 'VOID' } },
+      data: {
+        orderStatus: 'REJECT_PENDING',
+        statusBeforeReject: order.orderStatus,
+        rejectReasons: codes,
+        rejectNote: note?.trim() || null,
+        rejectedById: actor.id,
+        rejectedAt: new Date(),
+        rejectResolution: null,
+        rejectResolutionNote: null,
+      },
+    });
+    if (moved.count === 0) throw new HttpError(409, `Order is ${order.orderStatus}: only an order that is still being made can be rejected`);
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: 'REJECT_ORDER',
+        entityType: 'Order',
+        entityId: orderId,
+        reason: reasonLabels(codes) + (note?.trim() ? ` · ${note.trim()}` : ''),
+        metadata: {
+          orderNumber: order.orderNumber,
+          totalAmount: order.totalAmount.toString(),
+          paymentStatus: order.paymentStatus,
+          previousOrderStatus: order.orderStatus,
+          reasons: codes,
+          note: note?.trim() || null,
+        },
+      },
+    });
+  });
+  const dto = await loadOrderDto(orderId);
+  publish(dto, 'order.updated');
+  return dto;
+}
+
+/** Counter: confirm the kitchen's rejection. Final (REJECTED): the stock is returned and the sale no longer counts. */
+export async function confirmReject(orderId: string, actor: { id: string }, resolution: CounterRejectResolution, note: string | null) {
+  if (resolution === 'OTHER' && (note?.trim().length ?? 0) < 3) throw new HttpError(400, 'Write a short note when the outcome is "Other"');
+
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new HttpError(404, 'Order not found');
+    if (order.orderStatus !== 'REJECT_PENDING') throw new HttpError(409, `Order is ${order.orderStatus}: there is no rejection to confirm`);
+    if (order.paymentStatus === 'PAID' && resolution === 'NO_PAYMENT_TAKEN') throw new HttpError(400, 'This order was already paid: choose "Money refunded" or another outcome');
+    if (order.paymentStatus === 'UNPAID' && resolution === 'REFUNDED') throw new HttpError(400, 'This order was never paid, so there is nothing to refund');
+
+    const moved = await tx.order.updateMany({
+      where: { id: orderId, orderStatus: 'REJECT_PENDING' },
+      data: { orderStatus: 'REJECTED', rejectResolution: resolution, rejectResolutionNote: note?.trim() || null, rejectConfirmedById: actor.id, rejectConfirmedAt: new Date() },
+    });
+    if (moved.count === 0) throw new HttpError(409, 'Someone else already handled this rejection');
+    const restored = await restoreOrderStock(tx, { orderId, actorId: actor.id, reason: `Order ${order.orderNumber} rejected: stock returned` });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: 'REJECT_CONFIRM',
+        entityType: 'Order',
+        entityId: orderId,
+        reason: COUNTER_REJECT_RESOLUTIONS[resolution] + (note?.trim() ? ` · ${note.trim()}` : ''),
+        metadata: {
+          orderNumber: order.orderNumber,
+          totalAmount: order.totalAmount.toString(),
+          paymentStatus: order.paymentStatus,
+          paymentMethod: order.paymentMethod,
+          kitchenReasons: order.rejectReasons,
+          kitchenNote: order.rejectNote,
+          resolution,
+          note: note?.trim() || null,
+          stockRowsRestored: restored,
+        },
+      },
+    });
+  });
+  const dto = await loadOrderDto(orderId);
+  publish(dto, 'order.updated');
+  return dto;
+}
+
+/** Counter: do not accept the rejection, the kitchen makes the order after all (it returns to where it was). */
+export async function returnRejectedToKitchen(orderId: string, actor: { id: string }, note: string | null) {
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new HttpError(404, 'Order not found');
+    if (order.orderStatus !== 'REJECT_PENDING') throw new HttpError(409, `Order is ${order.orderStatus}: there is no rejection to send back`);
+    const back = order.statusBeforeReject === 'PREPARING' ? 'PREPARING' : 'NEW';
+    const moved = await tx.order.updateMany({
+      where: { id: orderId, orderStatus: 'REJECT_PENDING' },
+      data: { orderStatus: back, statusBeforeReject: null, rejectReasons: [], rejectNote: null, rejectedById: null, rejectedAt: null, rejectResolution: null, rejectResolutionNote: null },
+    });
+    if (moved.count === 0) throw new HttpError(409, 'Someone else already handled this rejection');
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: 'REJECT_RETURN',
+        entityType: 'Order',
+        entityId: orderId,
+        reason: note?.trim() || 'Sent back to the kitchen',
+        metadata: { orderNumber: order.orderNumber, returnedTo: back, kitchenReasons: order.rejectReasons, kitchenNote: order.rejectNote, rejectedById: order.rejectedById },
       },
     });
   });

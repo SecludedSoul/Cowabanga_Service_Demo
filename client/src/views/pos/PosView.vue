@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
+import RejectReviewModal from '@/components/RejectReviewModal.vue';
+import { reasonLabel } from '@/lib/rejectReasons';
 import { useScrollLockWhile } from '@/lib/scrollLock';
 import { signOutAndLeave } from '@/lib/session';
 import SearchBox from '@/components/SearchBox.vue';
@@ -156,9 +158,48 @@ function settle(o: Order) {
 }
 const handOver = (o: Order) => run(o, () => orders.complete(o.id));
 
+// --- orders the kitchen rejected: the cashier confirms (cancels) them or sends them back ---
+const pendingRejects = computed(() => orders.byAge.filter((o) => o.orderStatus === 'REJECT_PENDING'));
+const reviewingId = ref<string | null>(null);
+const reviewing = computed(() => pendingRejects.value.find((o) => o.id === reviewingId.value) ?? null);
+const reviewBusy = ref(false);
+const reviewError = ref('');
+function openReview(o: Order) {
+  reviewError.value = '';
+  reviewingId.value = o.id;
+}
+async function reviewAction(o: Order, fn: () => Promise<void>, done: string) {
+  reviewBusy.value = true;
+  reviewError.value = '';
+  try {
+    await fn();
+    reviewingId.value = null;
+    showToast('success', done, 5000);
+  } catch (e) {
+    reviewError.value = errorText(e);
+    if (e instanceof ApiError && e.status === 409) await orders.load().catch(() => undefined);
+  } finally {
+    reviewBusy.value = false;
+  }
+}
+const confirmRejection = (o: Order, resolution: string, note: string) =>
+  reviewAction(o, () => orders.confirmReject(o.id, resolution, note), `${o.orderNumber} cancelled. Stock returned${o.paymentStatus === 'PAID' ? ` · refund ${formatTHBLong(o.totalAmount)} if not done yet` : ''}`);
+const sendBackRejection = (o: Order) => reviewAction(o, () => orders.returnToKitchen(o.id), `${o.orderNumber} sent back to the kitchen`);
+// A new rejection pops up as a message (the red bar under the header stays until every one is handled).
+watch(
+  () => pendingRejects.value.map((o) => o.id),
+  (now, before) => {
+    const fresh = pendingRejects.value.filter((o) => !(before ?? []).includes(o.id));
+    if (fresh.length) {
+      showToast('error', `${fresh[0].orderNumber} was rejected by the kitchen: ${fresh[0].rejectReasons.map(reasonLabel).join(', ')}`, 10000);
+      navigator.vibrate?.([200, 100, 200]);
+    }
+  },
+);
+
 const statusLabel = (o: Order) =>
-  o.orderStatus === 'PREPARING' ? 'In oven' : o.orderStatus === 'COMPLETED' ? 'Handed over' : o.orderStatus.toLowerCase();
-const statusTone = (o: Order) => (o.orderStatus === 'READY' ? 'success' : o.orderStatus === 'NEW' ? 'warning' : 'neutral');
+  o.orderStatus === 'PREPARING' ? 'In oven' : o.orderStatus === 'COMPLETED' ? 'Handed over' : o.orderStatus === 'REJECT_PENDING' ? 'Rejected' : o.orderStatus.toLowerCase();
+const statusTone = (o: Order) => (o.orderStatus === 'READY' ? 'success' : o.orderStatus === 'NEW' ? 'warning' : o.orderStatus === 'REJECT_PENDING' ? 'danger' : 'neutral');
 
 async function signOut() {
   if (cart.lines.length && !window.confirm('Sign out? The items in the current cart have not been sent and will be cleared.')) return;
@@ -211,6 +252,12 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+
+    <!-- Orders the kitchen rejected wait here for the cashier until every one is confirmed or sent back. -->
+    <div v-if="pendingRejects.length" class="bg-danger text-on-danger px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md" role="alert">
+      <span class="font-label text-label-md"><span class="material-symbols-outlined align-middle mr-gutter-xs" aria-hidden="true">block</span>{{ pendingRejects.length === 1 ? `${pendingRejects[0].orderNumber} was rejected by the kitchen` : `${pendingRejects.length} orders were rejected by the kitchen` }}</span>
+      <button type="button" class="min-h-[44px] px-gutter-lg rounded-full bg-on-danger text-danger font-label text-label-md" @click="openReview(pendingRejects[0])">Review</button>
+    </div>
 
     <main class="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[65fr_35fr] md:grid-rows-[minmax(0,1fr)] items-stretch">
       <!-- Menu -->
@@ -340,6 +387,15 @@ onBeforeUnmount(() => {
     <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" :add-ons="addOnItems" @close="optionsFor = null" @confirm="onOptions" />
 
     <!-- Active orders drawer -->
+    <RejectReviewModal
+      v-if="reviewing"
+      :order="reviewing"
+      :busy="reviewBusy"
+      :error="reviewError"
+      @close="reviewingId = null"
+      @confirm="(resolution: string, note: string) => confirmRejection(reviewing!, resolution, note)"
+      @send-back="sendBackRejection(reviewing!)"
+    />
     <div v-if="drawerOpen" class="fixed inset-0 z-40 flex justify-end">
       <div class="absolute inset-0 bg-black/60 touch-none" @click="drawerOpen = false"></div>
       <section aria-label="Active Orders" class="relative w-full max-w-[460px] h-full bg-dark-surface-container-low border-l border-dark-outline-variant flex flex-col">
@@ -374,7 +430,11 @@ onBeforeUnmount(() => {
               <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
             </div>
 
-            <template v-if="o.paymentStatus === 'UNPAID'">
+            <div v-if="o.orderStatus === 'REJECT_PENDING'" class="p-gutter-sm rounded-lg border border-danger flex flex-col gap-gutter-sm">
+              <span class="font-body text-body-md">{{ o.rejectReasons.map(reasonLabel).join(', ') }}<template v-if="o.rejectNote"> · “{{ o.rejectNote }}”</template></span>
+              <button type="button" class="min-h-[48px] rounded-full bg-danger text-on-danger font-label text-label-lg" @click="drawerOpen = false; openReview(o)">Review rejection</button>
+            </div>
+            <template v-else-if="o.paymentStatus === 'UNPAID'">
               <div class="grid grid-cols-4 gap-gutter-xs">
                 <button
                   v-for="m in methods"

@@ -17,7 +17,7 @@ const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: 
 /** Sum of paid sales (by paid_at, Bangkok day) and count of paid orders. VOID never counts. */
 async function salesBetween(start: Date, end: Date) {
   const agg = await prisma.order.aggregate({
-    where: { paymentStatus: 'PAID', paidAt: { gte: start, lt: end } },
+    where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
     _sum: { totalAmount: true },
     _count: true,
   });
@@ -34,15 +34,15 @@ dashboardRouter.get('/summary', async (_req, res) => {
   const [sales, lastWeekSales, ordersToday, mix, topRows, ingredients, shifts, audit] = await Promise.all([
     salesBetween(start, end),
     salesBetween(lastWeek.start, lastWeek.end),
-    prisma.order.count({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' } } }),
+    prisma.order.count({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' } } }),
     prisma.order.groupBy({
       by: ['paymentMethod'],
-      where: { paymentStatus: 'PAID', paidAt: { gte: start, lt: end } },
+      where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
       _sum: { totalAmount: true },
       _count: true,
     }),
     prisma.orderItem.findMany({
-      where: { order: { paymentStatus: { not: 'VOID' }, createdAt: { gte: start, lt: end } }, menuItem: { category: 'SIGNATURE_PIZZA' } },
+      where: { order: { paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' }, createdAt: { gte: start, lt: end } }, menuItem: { category: 'SIGNATURE_PIZZA' } },
       select: { menuItemId: true, size: true, halfAMenuItemId: true, halfBMenuItemId: true, quantity: true, lineTotal: true },
     }),
     prisma.ingredient.findMany({
@@ -130,6 +130,10 @@ dashboardRouter.get('/summary', async (_req, res) => {
     } else if (a.action === 'VOID_ORDER') {
       title = `Order #${String(meta.orderNumber ?? '')} (${String(meta.totalAmount ?? '')} THB)`;
       detail = `Voided by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+    } else if (a.action === 'REJECT_ORDER' || a.action === 'REJECT_CONFIRM' || a.action === 'REJECT_RETURN') {
+      title = `Order #${String(meta.orderNumber ?? '')}${meta.totalAmount ? ` (${String(meta.totalAmount)} THB)` : ''}`;
+      const what = a.action === 'REJECT_ORDER' ? 'Rejected by the kitchen' : a.action === 'REJECT_CONFIRM' ? 'Rejection confirmed' : 'Rejection sent back to the kitchen';
+      detail = `${what}: ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
     } else if (a.action === 'MANUAL_STOCK_ADJUST') {
       title = `${String(meta.ingredient ?? 'Stock')} (${Number(meta.delta) > 0 ? '+' : ''}${String(meta.delta ?? '')} ${String(meta.unit ?? '')})`;
       detail = `Adjusted by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;

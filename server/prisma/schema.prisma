@@ -31,6 +31,10 @@ enum OrderStatus {
   READY
   COMPLETED
   CANCELLED
+  // Reject flow: the kitchen cannot make the order (REJECT_PENDING) and the counter then confirms it (REJECTED).
+  // Not a void: nothing is voided, the order keeps its own status, reasons and audit trail.
+  REJECT_PENDING
+  REJECTED
 }
 
 enum PaymentStatus {
@@ -77,6 +81,7 @@ enum StockTxType {
   AUTO_DEDUCT
   WASTE
   MANUAL_ADJUST
+  ORDER_RESTORE // stock given back because the order was rejected
 }
 
 enum ShiftDuty {
@@ -97,6 +102,9 @@ enum AuditAction {
   MANUAL_STOCK_ADJUST
   SHIFT_VERIFY
   SHIFT_REJECT
+  REJECT_ORDER
+  REJECT_CONFIRM
+  REJECT_RETURN
   MENU_UPDATE
   RECIPE_UPDATE
 }
@@ -121,6 +129,8 @@ model User {
   cashierOrders         Order[]            @relation("OrderCashier")
   kitchenAcceptedOrders Order[]            @relation("OrderKitchenAcceptedBy")
   voidedOrders          Order[]            @relation("OrderVoidedBy")
+  rejectedOrders        Order[]            @relation("OrderRejectedBy")
+  rejectConfirmedOrders Order[]            @relation("OrderRejectConfirmedBy")
   receivedBatches       InventoryBatch[]   @relation("BatchReceivedBy")
   stockTransactions     StockTransaction[] @relation("StockTxActor")
   assignedShifts        Shift[]            @relation("ShiftStaff")
@@ -215,25 +225,38 @@ model RecipeItem {
 // ==========================================
 
 model Order {
-  id                  String        @id @default(uuid())
-  orderNumber         String        @unique @map("order_number") // เช่น "CB-1042"
-  orderStatus         OrderStatus   @default(NEW) @map("order_status")
-  paymentStatus       PaymentStatus @default(UNPAID) @map("payment_status")
-  paymentMethod       PaymentMethod @map("payment_method")
-  subtotal            Decimal       @db.Decimal(10, 2)
-  totalAmount         Decimal       @map("total_amount") @db.Decimal(10, 2)
-  cashierId           String        @map("cashier_id")
-  kitchenAcceptedById String?       @map("kitchen_accepted_by_id")
-  voidedById          String?       @map("voided_by_id")
-  voidReason          String?       @map("void_reason")
-  voidedAt            DateTime?     @map("voided_at")
-  paidAt              DateTime?     @map("paid_at")
-  createdAt           DateTime      @default(now()) @map("created_at")
-  updatedAt           DateTime      @updatedAt @map("updated_at")
+  id                   String        @id @default(uuid())
+  orderNumber          String        @unique @map("order_number") // เช่น "CB-1042"
+  orderStatus          OrderStatus   @default(NEW) @map("order_status")
+  paymentStatus        PaymentStatus @default(UNPAID) @map("payment_status")
+  paymentMethod        PaymentMethod @map("payment_method")
+  subtotal             Decimal       @db.Decimal(10, 2)
+  totalAmount          Decimal       @map("total_amount") @db.Decimal(10, 2)
+  cashierId            String        @map("cashier_id")
+  kitchenAcceptedById  String?       @map("kitchen_accepted_by_id")
+  voidedById           String?       @map("voided_by_id")
+  voidReason           String?       @map("void_reason")
+  voidedAt             DateTime?     @map("voided_at")
+  // Reject flow (kitchen rejects, counter confirms). The status before the rejection is kept so "send back" restores it.
+  // Codes come from server/src/lib/rejectReasons.ts. Cleared when the order is sent back; the audit log keeps every step.
+  statusBeforeReject   OrderStatus?  @map("status_before_reject")
+  rejectReasons        String[]      @default([]) @map("reject_reasons")
+  rejectNote           String?       @map("reject_note")
+  rejectedById         String?       @map("rejected_by_id")
+  rejectedAt           DateTime?     @map("rejected_at")
+  rejectResolution     String?       @map("reject_resolution")
+  rejectResolutionNote String?       @map("reject_resolution_note")
+  rejectConfirmedById  String?       @map("reject_confirmed_by_id")
+  rejectConfirmedAt    DateTime?     @map("reject_confirmed_at")
+  paidAt               DateTime?     @map("paid_at")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
 
   cashier           User               @relation("OrderCashier", fields: [cashierId], references: [id])
   kitchenAcceptedBy User?              @relation("OrderKitchenAcceptedBy", fields: [kitchenAcceptedById], references: [id])
   voidedBy          User?              @relation("OrderVoidedBy", fields: [voidedById], references: [id])
+  rejectedBy        User?              @relation("OrderRejectedBy", fields: [rejectedById], references: [id])
+  rejectConfirmedBy User?              @relation("OrderRejectConfirmedBy", fields: [rejectConfirmedById], references: [id])
   items             OrderItem[]
   stockTransactions StockTransaction[]
 

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import LiffShell from '@/components/liff/LiffShell.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import RejectOrderModal from '@/components/RejectOrderModal.vue';
+import { reasonLabel } from '@/lib/rejectReasons';
 import { ApiError } from '@/lib/api';
 import { groupOrderItems } from '@/lib/orderItems';
 import { bangkokClock, elapsed } from '@/lib/format';
@@ -26,7 +28,7 @@ const active = computed(() => orders.byAge.filter((o) => o.orderStatus !== 'COMP
 const queue = computed(() => {
   const map = new Map<string, number>();
   let n = 0;
-  for (const o of active.value) if (o.orderStatus !== 'READY') map.set(o.id, ++n);
+  for (const o of active.value) if (o.orderStatus === 'NEW' || o.orderStatus === 'PREPARING') map.set(o.id, ++n);
   return map;
 });
 const kitchenItems = (o: Order) => groupOrderItems(o.items.filter((i) => i.needsKitchen));
@@ -44,6 +46,26 @@ async function run(order: Order, fn: () => Promise<void>) {
     busy.value = null;
   }
 }
+// --- reject: the whole order, with reasons and an "are you sure" step; the cashier then confirms or sends it back ---
+const rejecting = ref<Order | null>(null);
+const rejectError = ref('');
+async function submitReject(reasons: string[], note: string) {
+  const o = rejecting.value;
+  if (!o) return;
+  busy.value = o.id;
+  rejectError.value = '';
+  try {
+    await orders.reject(o.id, reasons, note);
+    rejecting.value = null;
+  } catch (e) {
+    rejectError.value = e instanceof ApiError ? e.message : 'Could not reach the server';
+    if (e instanceof ApiError && e.status === 409) await orders.load().catch(() => undefined);
+  } finally {
+    busy.value = null;
+  }
+}
+const canReject = (o: Order) => o.orderStatus === 'NEW' || o.orderStatus === 'PREPARING';
+
 const accept = (o: Order) => run(o, () => orders.accept(o.id));
 const ready = (o: Order) => run(o, () => orders.markReady(o.id));
 
@@ -109,13 +131,14 @@ onBeforeUnmount(() => {
       v-for="o in active"
       :key="o.id"
       class="p-gutter-md rounded-xl bg-dark-surface-container border flex flex-col gap-gutter-md"
-      :class="o.orderStatus === 'NEW' ? 'border-brand-yellow' : 'border-dark-outline-variant'"
+      :class="o.orderStatus === 'NEW' ? 'border-brand-yellow' : o.orderStatus === 'REJECT_PENDING' ? 'border-danger' : 'border-dark-outline-variant'"
     >
       <div class="flex items-center justify-between gap-gutter-sm">
         <div class="flex items-center gap-gutter-sm min-w-0">
           <span class="font-headline text-headline-lg-mobile tabular-nums" :class="o.orderStatus === 'NEW' ? 'text-brand-yellow' : ''">#{{ o.orderNumber }}</span>
           <StatusBadge v-if="o.orderStatus === 'NEW'" tone="warning">New</StatusBadge>
           <StatusBadge v-else-if="o.orderStatus === 'PREPARING'" tone="neutral"><span class="text-brand-yellow">In oven</span></StatusBadge>
+          <StatusBadge v-else-if="o.orderStatus === 'REJECT_PENDING'" tone="danger">Rejected</StatusBadge>
           <StatusBadge v-else tone="success">Ready</StatusBadge>
         </div>
         <div class="flex items-center gap-gutter-xs shrink-0">
@@ -156,11 +179,21 @@ onBeforeUnmount(() => {
         <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
         Mark Ready
       </button>
+      <div v-else-if="o.orderStatus === 'REJECT_PENDING'" class="p-gutter-sm rounded-lg border border-danger flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-md text-danger uppercase">Waiting for the cashier to confirm</span>
+        <span class="font-body text-body-md">{{ o.rejectReasons.map(reasonLabel).join(', ') }}<template v-if="o.rejectNote"> · “{{ o.rejectNote }}”</template></span>
+        <span class="font-body text-body-sm text-dark-on-surface-variant">Rejected by {{ o.rejectedByName ?? 'kitchen' }}. Do not make it unless the cashier sends it back.</span>
+      </div>
       <div v-else class="w-full min-h-[52px] rounded-full border border-success text-success font-label text-label-lg flex items-center justify-center gap-gutter-sm">
         <span class="material-symbols-outlined" aria-hidden="true">done_all</span>
         Ready for Pickup
       </div>
+      <button v-if="canReject(o)" type="button" :disabled="busy === o.id" class="w-full min-h-[48px] rounded-full border border-danger text-danger font-label text-label-md active:scale-95 transition flex items-center justify-center gap-gutter-sm disabled:opacity-60" @click="rejectError = ''; rejecting = o">
+        <span class="material-symbols-outlined" aria-hidden="true">block</span>
+        Reject order
+      </button>
     </article>
+    <RejectOrderModal v-if="rejecting" :order="rejecting" :busy="busy === rejecting.id" :error="rejectError" @close="rejecting = null" @submit="submitReject" />
     <!-- Banner for the newest orders, above everything else -->
     <Teleport to="body">
       <div class="fixed top-gutter-md inset-x-gutter-md z-50 flex flex-col gap-gutter-sm pointer-events-none" aria-live="assertive">
