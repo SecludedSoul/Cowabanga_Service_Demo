@@ -170,9 +170,13 @@ onMounted(load);
 <template>
   <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
     <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="POS catalog">
-      <div class="flex items-end justify-between">
-        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2></div>
-        <span class="font-label text-label-sm text-dark-on-surface-variant">{{ pizzaCount }} signature pizzas</span>
+      <div class="flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2><span class="font-label text-label-sm text-dark-on-surface-variant">{{ menus.length }} menu items · {{ pizzaCount }} signature pizzas</span></div>
+        <!-- Its own, clearly visible action: creating a menu item is separate from editing the selected one on the right. -->
+        <button type="button" class="min-h-[56px] px-gutter-xl shrink-0 rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition flex items-center gap-gutter-sm" @click="modal = { menu: null }">
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+          Add New Menu
+        </button>
       </div>
       <table class="w-full text-left">
         <thead><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
@@ -259,7 +263,6 @@ onMounted(load);
         <p v-if="toast" role="status" class="p-gutter-sm rounded-lg text-center font-label text-label-md" :class="toast.ok ? 'bg-success text-on-success' : 'bg-danger text-on-danger'">{{ toast.text }}</p>
       </template>
       <p v-else class="text-dark-on-surface-variant">Select a menu item.</p>
-      <button type="button" class="min-h-[44px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-md flex items-center justify-center gap-gutter-xs" @click="modal = { menu: null }"><span class="material-symbols-outlined" aria-hidden="true">add</span> Add Menu Item</button>
     </aside>
 
     <MenuModal v-if="modal" :menu="modal.menu" @close="modal = null" @saved="onModalSaved" />

@@ -73,6 +73,7 @@ Supplies are skipped by expiry alerts but still raise low-stock alerts; they are
 ## 6. Admin (`/admin`)
 
 **Menu and recipes (BOM)**
+- **Add New Menu** is a large yellow button of its own at the top of the catalog (separate from the recipe editor on the right).
 - Create / edit / activate / deactivate menu items (name, category Pizza / Drink / Add-on, description, price, image URL, Half & Half flag).
 - **Delete** a menu item only if no order ever used it (as an item or as a Half & Half flavour); otherwise a clear message explains and recommends turning Active off.
 - **Sizes editor:** Small / Medium / Slice with price, portion factor and active flag (saving syncs the base price to Medium, else the cheapest). Half & Half allows Small and Medium only.
