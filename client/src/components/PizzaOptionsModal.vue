@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useScrollLock } from '@/lib/scrollLock';
 import { formatTHBLong } from '@/lib/format';
 import { HALF_HALF_SIZES, SIZE_LABEL } from '@/lib/types';
 import type { MenuItem, PizzaSize } from '@/lib/types';
@@ -13,6 +14,7 @@ import type { LineOptions } from '@/stores/cart';
  */
 const props = defineProps<{ menu: MenuItem; pizzas: MenuItem[]; addOns: MenuItem[] }>();
 const emit = defineEmits<{ close: []; confirm: [options: LineOptions] }>();
+useScrollLock(); // the page behind stays put while this dialog is open
 
 const halfHalf = computed(() => props.menu.isHalfHalf);
 const sizes = computed(() => props.menu.sizes.filter((s) => !halfHalf.value || HALF_HALF_SIZES.includes(s.size)));
@@ -77,7 +79,7 @@ const eyebrow = computed(() => (halfHalf.value ? (step.value === 2 ? 'Half & Hal
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md">
-    <div class="absolute inset-0 bg-black/70" @click="emit('close')"></div>
+    <div class="absolute inset-0 bg-black/70 touch-none" @click="emit('close')"></div>
     <div
       role="dialog"
       aria-modal="true"

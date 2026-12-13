@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
+import { useScrollLock } from '@/lib/scrollLock';
 import { api, ApiError } from '@/lib/api';
 import type { AdminMenu, MenuCategory } from '@/lib/types';
 
 const props = defineProps<{ menu: AdminMenu | null }>(); // null = create
 const emit = defineEmits<{ close: []; saved: [menu: AdminMenu] }>();
+useScrollLock(); // the page behind stays put while this dialog is open
 
 const form = reactive({
   name: props.menu?.name ?? '',
@@ -46,7 +48,7 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md">
-    <div class="absolute inset-0 bg-black/70" @click="emit('close')"></div>
+    <div class="absolute inset-0 bg-black/70 touch-none" @click="emit('close')"></div>
     <form role="dialog" aria-modal="true" class="relative w-full max-w-md max-h-[92vh] overflow-y-auto p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md" @submit.prevent="save">
       <div class="flex flex-col">
         <span class="font-label text-label-sm text-brand-yellow uppercase">{{ menu ? 'Edit menu item' : 'Add menu item' }}</span>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useScrollLock } from '@/lib/scrollLock';
 import { formatTHBLong } from '@/lib/format';
 
 /**
@@ -8,6 +9,7 @@ import { formatTHBLong } from '@/lib/format';
  */
 const props = defineProps<{ total: number; title: string; confirmLabel: string }>();
 const emit = defineEmits<{ close: []; confirm: [result: { received: number; change: number }] }>();
+useScrollLock(); // the page behind stays put while this dialog is open
 
 // What the cashier typed, as text so "12." and "12.5" behave naturally. At most 2 decimals, 7 integer digits.
 const typed = ref('');
@@ -56,7 +58,7 @@ const keyBtn = 'min-h-[64px] rounded-xl bg-dark-surface border border-dark-outli
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md">
-    <div class="absolute inset-0 bg-black/70" @click="emit('close')"></div>
+    <div class="absolute inset-0 bg-black/70 touch-none" @click="emit('close')"></div>
     <div role="dialog" aria-modal="true" :aria-label="title" class="relative w-full max-w-md max-h-[96vh] overflow-y-auto overscroll-contain p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-gold-border flex flex-col gap-gutter-md">
       <div class="flex items-start justify-between gap-gutter-sm">
         <div class="flex flex-col">
