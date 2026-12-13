@@ -237,10 +237,11 @@ onMounted(load);
           <p class="font-body text-body-sm text-dark-on-surface-variant">Selected: <span class="text-dark-on-surface">{{ selected.name }}</span> · {{ priceText(selected) }}</p>
           <button type="button" class="min-h-[36px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow font-label text-label-sm" @click="modal = { menu: selected }">Edit details</button>
         </div>
-        <p v-if="selected.category === 'ADD_ON'" class="font-body text-body-sm text-dark-on-surface-variant">An add-on is made together with its pizza, so it follows the pizza's kitchen setting.</p>
-        <label v-else class="p-gutter-md rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-start gap-gutter-sm min-h-[44px] cursor-pointer">
-          <input type="checkbox" :checked="selected.needsKitchen" class="mt-1 w-5 h-5 accent-[#FFD000]" :aria-label="`${selected.name} sent to kitchen`" @change="toggleKitchen(selected, $event)" />
-          <span class="flex flex-col"><span class="font-label text-label-md">Send to kitchen</span><span class="font-body text-body-sm text-dark-on-surface-variant">Ticked: the kitchen sees this item. Not ticked (water, cans): it never reaches the kitchen, and an order made only of such items goes straight to Ready. Saves as soon as you tick it.</span></span>
+        <p v-if="selected.category === 'ADD_ON'" class="font-body text-body-sm text-dark-on-surface-variant">Add-on: follows its pizza.</p>
+        <label v-else class="flex items-center gap-gutter-sm min-h-[44px] cursor-pointer">
+          <input type="checkbox" :checked="selected.needsKitchen" class="w-5 h-5 accent-[#FFD000]" :aria-label="`${selected.name} sent to kitchen`" @change="toggleKitchen(selected, $event)" />
+          <span class="font-label text-label-md">Send to kitchen</span>
+          <span class="font-body text-body-sm text-dark-on-surface-variant">· untick for water, cans</span>
         </label>
 
         <div v-if="selected.category === 'SIGNATURE_PIZZA'" class="p-gutter-md rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm" aria-label="Sizes and prices">
