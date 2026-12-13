@@ -35,7 +35,8 @@ async function save() {
   try {
     const res = props.menu
       ? await api<{ menu: AdminMenu }>(`/admin/menus/${props.menu.id}`, { method: 'PATCH', body })
-      : await api<{ menu: AdminMenu }>('/admin/menus', { body });
+      // A new drink is usually bottled or canned, so it starts as counter-only; change it with the switch in the list.
+      : await api<{ menu: AdminMenu }>('/admin/menus', { body: { ...body, needsKitchen: form.category !== 'DRINK' } });
     emit('saved', res.menu);
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Could not reach the server';

@@ -106,6 +106,9 @@ function onCash(result: { received: number; change: number }) {
   if (job) void job.done(result.change);
 }
 
+// Nothing in the cart is made in the kitchen (e.g. only water): the order starts as READY, no kitchen ticket.
+const counterOnly = computed(() => cart.lines.length > 0 && cart.lines.every((l) => !l.menu.needsKitchen));
+
 async function sendToKitchen(change = 0) {
   if (!cart.lines.length || cart.submitting) return;
   try {
@@ -114,7 +117,7 @@ async function sendToKitchen(change = 0) {
       const names = stockWarnings.map((w) => w.ingredientName).join(', ');
       showToast('warning', `${order.orderNumber} sent. Stock records short on: ${names}${changeNote(change)}`, 8000);
     } else {
-      showToast('success', `${order.orderNumber} sent to Kitchen Display${changeNote(change)}`, change > 0 ? 8000 : 3500);
+      showToast('success', `${order.orderNumber} ${order.needsKitchen ? 'sent to Kitchen Display' : 'is Ready (no kitchen needed)'}${changeNote(change)}`, change > 0 ? 8000 : 3500);
     }
   } catch (e) {
     showToast('error', errorText(e), 5000);
@@ -308,6 +311,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
             :disabled="!cart.lines.length || cart.submitting"
@@ -315,7 +319,7 @@ onBeforeUnmount(() => {
             @click="startSend"
           >
             <span class="material-symbols-outlined" aria-hidden="true">skillet</span>
-            {{ cart.submitting ? 'Sending…' : 'Send Order to Kitchen' }}
+            {{ cart.submitting ? 'Sending…' : counterOnly ? 'Place Order (no kitchen)' : 'Send Order to Kitchen' }}
           </button>
 
           <div

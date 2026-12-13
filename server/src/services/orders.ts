@@ -29,6 +29,8 @@ export function toOrderDto(o: OrderWithRelations) {
     paymentMethod: o.paymentMethod,
     subtotal: o.subtotal.toNumber(),
     totalAmount: o.totalAmount.toNumber(),
+    // false = nothing in this order is made in the kitchen (e.g. only water): it skips the kitchen screen.
+    needsKitchen: o.items.some((i) => i.needsKitchen),
     cashierName: o.cashier.displayName,
     kitchenAcceptedByName: o.kitchenAcceptedBy?.displayName ?? null,
     voidReason: o.voidReason,
@@ -40,6 +42,7 @@ export function toOrderDto(o: OrderWithRelations) {
       id: i.id,
       menuItemId: i.menuItemId,
       parentItemId: i.parentItemId,
+      needsKitchen: i.needsKitchen,
       name: i.menuNameSnapshot,
       size: i.size,
       unitPrice: i.unitPriceSnapshot.toNumber(),
@@ -211,6 +214,8 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   // Add-ons are charged per pizza: quantity x price, on top of the pizza line.
   const addOnTotal = (l: (typeof lines)[number]) => l.addOns.reduce((s, a) => s.add(a.price.mul(l.quantity)), new Prisma.Decimal(0));
   const subtotal = lines.reduce((sum, l) => sum.add(l.lineTotal).add(addOnTotal(l)), new Prisma.Decimal(0));
+  // An order with nothing to cook (only items switched off for the kitchen) skips it and starts as READY.
+  const goesToKitchen = lines.some((l) => l.menu.needsKitchen);
 
   // orderNumber has a unique index; if two cashiers collide, retry with a fresh number.
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -219,6 +224,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
         const order = await tx.order.create({
           data: {
             orderNumber: await nextOrderNumber(tx),
+            orderStatus: goesToKitchen ? 'NEW' : 'READY',
             paymentMethod: input.paymentMethod,
             paymentStatus: input.payNow ? 'PAID' : 'UNPAID',
             paidAt: input.payNow ? new Date() : null,
@@ -234,6 +240,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
                 quantity: l.quantity,
                 lineTotal: l.lineTotal,
                 size: l.size,
+                needsKitchen: l.menu.needsKitchen,
                 halfAMenuItemId: l.halves?.[0].id ?? null,
                 halfBMenuItemId: l.halves?.[1].id ?? null,
               })),
@@ -245,6 +252,8 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
           l.addOns.map((a) => ({
             orderId: order.id,
             parentItemId: l.id,
+            // An add-on is made together with its pizza, so it follows the pizza.
+            needsKitchen: l.menu.needsKitchen,
             menuItemId: a.id,
             menuNameSnapshot: a.name,
             unitPriceSnapshot: a.price,

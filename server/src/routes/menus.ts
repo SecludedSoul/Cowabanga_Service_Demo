@@ -20,6 +20,7 @@ menusRouter.get('/', verifyToken, requireRole(['CASHIER', 'MANAGER', 'OWNER', 'A
       price: m.price.toNumber(),
       imageUrl: m.imageUrl,
       isHalfHalf: m.isHalfHalf,
+      needsKitchen: m.needsKitchen,
       // Empty = sold at `price` (drinks, add-ons). Otherwise the POS asks for a size and prices from here.
       sizes: m.sizes.map((s) => ({ size: s.size, price: s.price.toNumber() })),
     })),

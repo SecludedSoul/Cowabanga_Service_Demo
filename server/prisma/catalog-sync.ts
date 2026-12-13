@@ -48,6 +48,8 @@ interface Snapshot {
     description: string | null;
     price: string;
     isHalfHalf: boolean;
+    /** Missing in snapshots exported before 2026-12-14: treated as "leave the target as it is" / true for new rows. */
+    needsKitchen?: boolean;
     imageUrl: string | null;
     isActive: boolean;
     sizes: Array<{ size: PizzaSize; price: string; portionFactor: string; isActive: boolean }>;
@@ -79,6 +81,7 @@ async function exportCatalog() {
         description: m.description,
         price: m.price.toString(),
         isHalfHalf: m.isHalfHalf,
+        needsKitchen: m.needsKitchen,
         imageUrl: m.imageUrl,
         isActive: m.isActive,
         sizes: m.sizes.map((s) => ({ size: s.size, price: s.price.toString(), portionFactor: s.portionFactor.toString(), isActive: s.isActive })),
@@ -139,6 +142,7 @@ async function sync(apply: boolean) {
             description: s.description,
             price: s.price,
             isHalfHalf: s.isHalfHalf,
+            needsKitchen: s.needsKitchen,
             sizes: { create: s.sizes.map((z) => ({ size: z.size, price: z.price, portionFactor: z.portionFactor, isActive: z.isActive })) },
           },
         });
@@ -213,7 +217,7 @@ async function replace(apply: boolean) {
 
       // 3. menus: overwrite/create, then rebuild sizes and recipe from the snapshot
       for (const m of snap.menus) {
-        const data = { category: m.category, description: m.description, price: m.price, isHalfHalf: m.isHalfHalf, imageUrl: m.imageUrl, isActive: m.isActive };
+        const data = { category: m.category, description: m.description, price: m.price, isHalfHalf: m.isHalfHalf, imageUrl: m.imageUrl, isActive: m.isActive, needsKitchen: m.needsKitchen };
         const row = await tx.menuItem.upsert({ where: { name: m.name }, update: data, create: { name: m.name, ...data } });
         await tx.menuItemSize.deleteMany({ where: { menuItemId: row.id } });
         await tx.recipeItem.deleteMany({ where: { menuItemId: row.id } });

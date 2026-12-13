@@ -38,6 +38,8 @@ export interface MenuItem {
   price: number;
   imageUrl: string | null;
   isHalfHalf: boolean;
+  /** false = made at the counter (water, cans): the kitchen never sees it. */
+  needsKitchen: boolean;
   /** Empty = sold at `price`. Otherwise the cashier picks a size and the price comes from here. */
   sizes: Array<{ size: PizzaSize; price: number }>;
 }
@@ -47,6 +49,8 @@ export interface OrderItem {
   menuItemId: string;
   /** Set on add-on rows: the id of the pizza line they were ticked for. */
   parentItemId: string | null;
+  /** false = not made in the kitchen, so the kitchen screen leaves it out. */
+  needsKitchen: boolean;
   name: string;
   size: PizzaSize | null;
   unitPrice: number;
@@ -57,6 +61,8 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: string;
+  /** false = nothing in this order is made in the kitchen: it starts as READY and never appears on the kitchen screen. */
+  needsKitchen: boolean;
   orderStatus: OrderStatus;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
@@ -153,6 +159,7 @@ export interface AdminMenu {
   imageUrl: string | null;
   isActive: boolean;
   isHalfHalf: boolean;
+  needsKitchen: boolean;
   sizes: AdminSize[];
   recipe: AdminRecipeLine[];
 }

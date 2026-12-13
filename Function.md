@@ -31,6 +31,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Pay Now or Pay Later**, with payment category **Cash / PromptPay / Card / Delivery** (Delivery is only a label for delivery-platform orders taken at the counter; there is no delivery integration).
 - **Cash calculator:** when the payment is Cash, a window opens to take the money: total due, keypad (also works from a keyboard), banknote shortcuts (+20 / +50 / +100 / +500 / +1000, they add up), **Exact**, and the **change to give back** (or "still to pay" in red). Confirm is only possible once the received amount covers the total. It opens on **Pay Now + Cash** when sending the order, and on **Mark paid + Cash** in the Active orders drawer for Pay Later orders; the change is repeated in the confirmation toast. Other methods skip it. The amount received is only a helper and is not stored; the order is recorded as paid for its exact total.
 - **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
+- **Counter-only orders:** if every item in the cart is switched off for the kitchen in Admin (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
 - **Active orders drawer:** live list with status, items and add-ons; mark paid (choose method), hand over, and see handed-over-but-unpaid orders until they are paid.
 - Live clock (Bangkok time), connection indicator, sign-out.
 
@@ -41,10 +42,11 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **New-order alerts** (switch at the top): two-note chime, vibration, banner, flashing tab title, browser notification when the page is hidden and permitted, and a screen wake lock. Also announces orders that arrived while the connection was down.
   Limits: needs one tap to turn on, the page must stay open, and iOS Safari / LINE's in-app browser have no browser notifications (chime and banner still work).
 - Handed-over orders that still await payment belong to the cashier and are hidden here.
+- **Only what the kitchen makes:** an order with nothing to cook (all items "Send to kitchen" off) never appears here, and in a mixed order (pizza + Coke) only the kitchen items are listed. Tickets are oldest first, so the newest is at the bottom; each shows a **Queue number** (place in the work line, ready orders get none) and the **time it came in** (Bangkok), next to the order number and timer.
 
 ## 4. Orders, payment and stock rules (server)
 
-- Order status `NEW -> PREPARING -> READY -> COMPLETED`; payment status `UNPAID -> PAID` or `VOID`. Pay-Later orders can be handed over before payment.
+- Order status `NEW -> PREPARING -> READY -> COMPLETED` (an order with no kitchen items is created directly as `READY`); payment status `UNPAID -> PAID` or `VOID`. Pay-Later orders can be handed over before payment.
 - **Void** (MANAGER/OWNER only, reason required) keeps the order and writes an audit log. Orders and order lines are never deleted. Void does not restore stock.
 - **FIFO stock deduction** inside one transaction: oldest expiry first (items with no expiry last), every deduction logged as a stock transaction. Fractional needs are summed across the whole order and rounded once (8 slices of one pizza = exactly 1 dough ball).
 - **Sizes:** one recipe per pizza, scaled per size by a portion factor (placeholders: Medium 1, Small 0.6, Slice 0.125, adjustable in Admin).
@@ -74,7 +76,7 @@ Supplies are skipped by expiry alerts but still raise low-stock alerts; they are
 
 **Menu and recipes (BOM)**
 - **Menu list:** search box (name, Pizza / Drink / Add-on), the list scrolls on its own with a sticky header, and the large yellow **Add New Menu** button sits right under the list box, so it is always in view and never mixed up with the recipe editor on the right.
-- Create / edit / activate / deactivate menu items (name, category Pizza / Drink / Add-on, description, price, image URL, Half & Half flag).
+- Create / edit / activate / deactivate menu items (name, category Pizza / Drink / Add-on, description, price, image URL, Half & Half flag). **Send to kitchen** is a tick box in the right-hand panel of the selected item (saves on tick, not part of the Edit dialog; default on, a newly created Drink starts off; for an add-on the panel says it follows its pizza): it decides whether the kitchen sees the item, and items switched off also show "Counter only" under their name. Each order line keeps a snapshot of the setting, so changing it later never alters old orders. Add-ons follow their pizza.
 - **Delete** a menu item only if no order ever used it (as an item or as a Half & Half flavour); otherwise a clear message explains and recommends turning Active off.
 - **Sizes editor:** Small / Medium / Slice with price, portion factor and active flag (saving syncs the base price to Medium, else the cheapest). Half & Half allows Small and Medium only.
 - **Recipe editor:** ingredient + quantity per pizza (supplies are excluded from the picker).
@@ -111,12 +113,12 @@ Every create / update / delete here writes an audit log entry.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 12 tables, 6 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 12 tables, 7 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
 
-- LINE Messaging API push of new orders to on-shift kitchen staff or a kitchen LINE group.
+- LINE Messaging API push of new orders to clocked-in LINE_COOK staff (the per-menu "send to kitchen" switch is already built; the push, LINE account linking, Reject order and multi-duty shifts are still planned: `docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
