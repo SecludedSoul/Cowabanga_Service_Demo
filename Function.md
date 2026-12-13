@@ -1,7 +1,7 @@
 # Function.md: what the system can do today
 
 Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` and deployed on Railway unless marked otherwise.
-*Last updated: 2026-12-12.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
+*Last updated: 2026-12-14.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
 
 ## 1. Who can use what
 
@@ -108,6 +108,8 @@ Every create / update / delete here writes an audit log entry.
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
 - **Timezone:** stored in UTC, calculated in Asia/Bangkok.
+- **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
+- **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
 - **Database:** PostgreSQL via Prisma 6, 12 tables, 5 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.

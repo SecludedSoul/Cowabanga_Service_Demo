@@ -4,7 +4,7 @@
 
 ## 0. Current Project Status (Handoff State)
 
-*Last updated: 2026-12-12 (all work below is merged to `main` and deployed).*
+*Last updated: 2026-12-14. Everything described below is merged to `main` and pushed (Railway auto-deploys); working tree clean, only the `main` branch exists.*
 
 * **Phases 1–3 are BUILT and DEPLOYED (demo-grade).** GitHub repo: `SecludedSoul/Cowabanga_Service_Demo` (branch `main`). Railway auto-deploys on every push to `main` (Git Deploy). Railway project = 1 web service (Express serves `client/dist`) + 1 **new, separate** Postgres (not the original demo DB). The production DB is migrated automatically on deploy. On 2026-12-12 its **menu and ingredient catalogue was replaced once** with the local catalogue via `server/prisma/catalog-sync.ts replace` (26 menu items, 15 ingredients with kinds, 39 size rows; 7 users, 0 orders at that time; users, orders, stock batches, shifts and audit logs untouched). The 6 new ingredients have no stock until received at `/liff/stock`. Deploy settings and the checklist are in `DEPLOY.md`.
 * **Prisma v6 (DONE & LOCKED):** `prisma@6.19.3` (now in `server/` **dependencies**, so the pre-deploy migrate works in production) and `@prisma/client@6`. 12 tables, five migrations: `20261211204318_init`, `20261212053239_add_pizza_sizes_half_half` (adds `menu_item_sizes`, `menu_items.is_half_half`, `order_items.size/half_a/half_b`) `20261212055725_add_delivery_payment_method` (`PaymentMethod` gains `DELIVERY`) and `20261212071414_add_ingredient_type_and_optional_expiry` (`ingredients.type`, `inventory_batches.expires_at` nullable). The first two new migrations are deployed; the last two (`add_order_item_addons` adds `order_items.parent_item_id`) were merged to `main` on 2026-12-12 and apply on the next Railway deploy. All are additive.
@@ -59,6 +59,12 @@
 ### Production data rules
 * The seed is NOT run on Railway and never overwrites existing rows (`update: {}`); migrations carry the schema only. Change production menus/ingredients either in `/admin` or with `catalog-sync.ts` (always run the dry run first; `replace --apply` deletes catalogue rows that history does not reference and hides the ones it does).
 * To run it against production: set `DATABASE_URL` to the Railway **public** URL for that one command only, never write the URL into a file in the repo, and never run `--apply` without the user's go-ahead.
+
+### Working agreement and where to resume (for the next session)
+* The user writes in Thai; reply in Thai. Workflow they use: ask for a change -> work on a feature branch off `main` and commit (end commit messages with the `Co-Authored-By` line from the session) -> report what changed and what was/was not verified -> the user says "merge and push to main" -> merge with `--no-ff`, run `npm run typecheck` + `npm run build` first, push, delete the merged branch. Never push, merge, deploy or write to production without that explicit go-ahead.
+* Local state: Docker Postgres `cowabunga-pg` holds the user's real catalogue plus test orders and `ZZ ...` rows; it is the source for `catalog-sync.ts export`. `npm run dev` from the repo root; `docker start cowabunga-pg` first if the machine restarted. No browser tool is available, so UI changes are verified by typecheck, build, Vite compile and API tests only; ask the user to click through on the iPad / phone.
+* Production (Railway) catalogue was replaced on 2026-12-12 with the local one (see Production data rules). Still open on production, owned by the user: receive stock for the 6 new ingredients, add pizza recipes, fix drink recipes bound to the wrong bottle, set the Half & Half price, rotate the Postgres password (URL was pasted in chat) and the seeded user passwords.
+* Next candidate work (user's idea): LINE Messaging API push for new orders (see Roadmap).
 
 ### Roadmap / next steps (not built)
 * **LINE Messaging API for new orders:** `pushFlex` (`server/src/services/line.ts`) and `users.line_user_id` already exist; add a push to on-shift kitchen staff (or a kitchen LINE group) on `order.created`, with a button to `/liff/orders`. Needs a real LINE OA, `LINE_CHANNEL_ACCESS_TOKEN`, staff added as friends, and attention to the monthly push quota. Complements the in-page alerts, which need the page open.
@@ -193,7 +199,7 @@ Express serves the built Vue app (`client/dist`) in production on the same HTTPS
 * [x] **Phase 1 (DONE):** Express core (`health`, `auth`, `RBAC`, `menus`, `orders` + FIFO deduction + `VOID` + SSE) + Vue 3 scaffold + Login + `/pos` + `/liff/orders` (with Mock LIFF switcher & menu image fallback).
 * [x] **Phase 2 (DONE):** Shift/Attendance APIs (Dynamic HeadShift check) + Stock In/Waste APIs + `/schedule` + `/liff/clock-in` + `/liff/stock`.
 * [x] **Phase 3 (DONE, deployed to Railway):** Admin Master & BOM APIs + Owner Dashboard analytics APIs + `/admin` + `/dashboard` + Railway production build (`client/dist` served by Express).
-* [x] **Phase 4 (DONE, deployed 2026-12-12):** admin delete for menus/ingredients; pizza sizes + Half & Half; Delivery payment category; stock item kinds (Raw/Prep/Resale/Supplies, supplies without expiry); add-ons inside the pizza options window; new-order sound + notification on the kitchen screen; catalogue sync script. Details in the sections of section 0.
+* [x] **Phase 4 (DONE, pushed 2026-12-12 to 2026-12-14):** admin delete for menus/ingredients; pizza sizes + Half & Half; Delivery payment category; stock item kinds (Raw/Prep/Resale/Supplies, supplies without expiry); add-ons inside the pizza options window; new-order sound + notification on the kitchen screen; catalogue sync script (`export` / `sync` / one-off `replace`); cash received/change calculator at the POS; POS fits the visible iPad screen (no page scroll, pay button stays in view); page scroll lock behind dialogs; sign out on every screen (shared helper, clears cart); search on item lists; Admin "Add New Menu" button under the menu list. Details in the sections of section 0 and in `Function.md`.
 * [ ] **Phase 5 (PLANNED):** see "Roadmap / next steps" in section 0.
 
 ## 8. Required Environment Variables
