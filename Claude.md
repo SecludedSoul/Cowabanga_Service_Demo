@@ -77,6 +77,7 @@
 * **Packaging auto-deduct per order** (boxes per size; not scaled by `portionFactor`).
 * **Web Push** (service worker + VAPID) only if alerts must work with the app closed outside LINE.
 * Pizza recipes and drink-to-bottle recipe fixes on production (data, not code).
+* **Upgrade Prisma v6 -> v7 (deferred, user: "decide later"):** the only fix for the 4 high `npm audit` advisories (Prisma CLI tooling chain, not runtime code) and the way to stay supported once v6 stops getting fixes. Do it as its own task AFTER go-live has settled, never together with feature work: (1) read the official v6 -> v7 upgrade guide first (from memory it needs `prisma.config.ts`, a PostgreSQL driver adapter, a new generator/output setup and different `.env` loading; verify); (2) work on a branch and rehearse the whole chain on a throwaway database with production-like data: `migrate deploy`, seed, orders + FIFO, `catalog-sync`, and the exact Railway build and pre-deploy commands; (3) take a backup of the production database and pick a quiet time; (4) only then update the "DO NOT upgrade Prisma / DO NOT create `prisma.config.ts`" constraints in section 0. Until the user says go, those constraints stay in force.
 
 ### Implementation notes worth knowing
 * **Dev:** run `npm run dev` from the **repo root** (starts API :3000 + Vite :5173). Running Vite alone gives `ECONNREFUSED 127.0.0.1:3000` (502). The Vite proxy targets `127.0.0.1` on purpose (`localhost` resolves to IPv6 and fails).
