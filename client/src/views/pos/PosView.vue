@@ -13,7 +13,6 @@ import SearchBox from '@/components/SearchBox.vue';
 import { matchesQuery } from '@/lib/search';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
-import TodayOrders from '@/components/TodayOrders.vue';
 import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
@@ -131,11 +130,6 @@ async function sendToKitchen(change = 0) {
 // --- active orders drawer ---
 const drawerOpen = ref(false);
 useScrollLockWhile(drawerOpen);
-// "Active" = orders still in flight or waiting for payment; "Today" = every order of the day, where a Manager/Owner can void one.
-const drawerTab = ref<'active' | 'today'>('active');
-const canVoid = computed(() => auth.user?.role === 'MANAGER' || auth.user?.role === 'OWNER');
-const ordersVersion = ref(0);
-watch(() => orders.orders, () => (ordersVersion.value += 1), { deep: true });
 const payMethodFor = ref<Record<string, PaymentMethod>>({});
 const busyOrder = ref<string | null>(null);
 
@@ -432,11 +426,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-gutter-sm p-gutter-sm mx-gutter-lg mt-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant" role="tablist">
-          <button v-for="t in ([['active', 'Active'], ['today', 'Today']] as const)" :key="t[0]" type="button" role="tab" :aria-selected="drawerTab === t[0]" class="min-h-[44px] rounded-full font-label text-label-md transition-colors" :class="drawerTab === t[0] ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="drawerTab = t[0]">{{ t[1] }}</button>
-        </div>
-
-        <div v-if="drawerTab === 'active'" class="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
           <p v-if="!orders.byAge.length" class="text-dark-on-surface-variant">No active orders.</p>
           <article v-for="o in orders.byAge" :key="o.id" class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
             <div class="flex items-center justify-between gap-gutter-sm">
@@ -489,7 +479,6 @@ onBeforeUnmount(() => {
             </button>
           </article>
         </div>
-        <TodayOrders v-else :can-void="canVoid" :refresh-key="ordersVersion" />
       </section>
     </div>
   </div>

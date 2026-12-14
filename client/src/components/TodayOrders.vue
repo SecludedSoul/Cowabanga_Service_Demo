@@ -8,11 +8,12 @@ import { groupOrderItems } from '@/lib/orderItems';
 import type { Order } from '@/lib/types';
 
 /**
- * Every order of today (any status), newest first, so a finished order can still be found. A Manager or Owner can Void
- * one that should never have been rung up (cashiers can look but not void).
- * `refreshKey` changes whenever the live order list changes, so the list follows the kitchen without a reload.
+ * Every order of today (any status), newest first, on the Owner / Manager dashboard. This is where an order that should
+ * never have been rung up is voided (cashiers have no Void). `refreshKey` changes with every dashboard refresh so the list
+ * follows the shop without a reload; `voided` tells the dashboard to refresh its totals at once.
  */
-const props = defineProps<{ canVoid: boolean; refreshKey: number }>();
+const props = defineProps<{ refreshKey: string | number }>();
+const emit = defineEmits<{ voided: [] }>();
 
 const orders = ref<Order[]>([]);
 const loading = ref(true);
@@ -25,7 +26,7 @@ const newestFirst = computed(() => [...orders.value].reverse());
 const err = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 const time = (iso: string) => bangkokClock(new Date(iso));
 // A void is final and a rejected order already has its own flow: only live, normal orders can be voided here.
-const voidable = (o: Order) => props.canVoid && o.paymentStatus !== 'VOID' && o.orderStatus !== 'CANCELLED' && o.orderStatus !== 'REJECT_PENDING' && o.orderStatus !== 'REJECTED';
+const voidable = (o: Order) => o.paymentStatus !== 'VOID' && o.orderStatus !== 'CANCELLED' && o.orderStatus !== 'REJECT_PENDING' && o.orderStatus !== 'REJECTED';
 const label = (o: Order) =>
   o.paymentStatus === 'VOID' ? 'Voided' : o.orderStatus === 'PREPARING' ? 'In oven' : o.orderStatus === 'COMPLETED' ? 'Handed over' : o.orderStatus === 'REJECT_PENDING' ? 'Rejected' : o.orderStatus === 'REJECTED' ? 'Rejected' : o.orderStatus.toLowerCase();
 const tone = (o: Order) => (o.paymentStatus === 'VOID' || o.orderStatus === 'REJECTED' || o.orderStatus === 'REJECT_PENDING' ? 'danger' : o.orderStatus === 'READY' ? 'success' : o.orderStatus === 'NEW' ? 'warning' : 'neutral');
@@ -51,6 +52,7 @@ async function submitVoid(reason: string, returnStock: boolean) {
     await api(`/orders/${voiding.value.id}/void`, { body: { reason, returnStock } });
     message.value = `#${voiding.value.orderNumber} voided${returnStock ? ': ingredients returned to stock' : ''}`;
     voiding.value = null;
+    emit('voided');
     await load();
   } catch (e) {
     voidError.value = err(e);
@@ -61,10 +63,10 @@ async function submitVoid(reason: string, returnStock: boolean) {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
-    <p v-if="message" role="status" class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-label text-label-md text-center">{{ message }}</p>
-    <p v-if="loading" class="text-dark-on-surface-variant">Loading today's orders…</p>
-    <p v-else-if="!newestFirst.length" class="text-dark-on-surface-variant">No orders today.</p>
+  <div class="grid grid-cols-3 gap-gutter-md max-h-[75vh] overflow-y-auto content-start">
+    <p v-if="message" role="status" class="col-span-3 p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-label text-label-md text-center">{{ message }}</p>
+    <p v-if="loading" class="col-span-3 text-dark-on-surface-variant">Loading today's orders…</p>
+    <p v-else-if="!newestFirst.length" class="col-span-3 text-dark-on-surface-variant">No orders today.</p>
     <article v-for="o in newestFirst" :key="o.id" class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm" :class="o.paymentStatus === 'VOID' ? 'opacity-60' : ''">
       <div class="flex items-center justify-between gap-gutter-sm">
         <span class="font-headline text-headline-md tabular-nums">#{{ o.orderNumber }} <span class="font-label text-label-md text-dark-on-surface-variant">{{ time(o.createdAt) }}</span></span>
