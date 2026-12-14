@@ -51,5 +51,28 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = (await api<{ user: SessionUser }>('/auth/liff', { body: { idToken } })).user;
   }
 
-  return { user, loaded, fetchMe, login, logout, loginAsMockStaff, loginWithLiff };
+  /**
+   * Invite link: link the LINE account of this phone to the staff account the admin invited, then sign in.
+   * Mock mode (no LINE) sends a made-up LINE id so the whole flow can be tried in a normal browser.
+   */
+  async function linkLine(token: string) {
+    let body: { token: string; idToken?: string; mockLineUserId?: string };
+    if (LIFF_MOCK) {
+      body = { token, mockLineUserId: `U_MOCK_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}` };
+    } else {
+      const liff = (await import('@line/liff')).default;
+      await liff.init({ liffId: import.meta.env.VITE_LINE_LIFF_ID ?? '' });
+      if (!liff.isLoggedIn()) {
+        liff.login({ redirectUri: window.location.href });
+        return false; // LINE sends the person back to this same page, where they tap the button again
+      }
+      const idToken = liff.getIDToken();
+      if (!idToken) throw new Error('LINE did not return an ID token');
+      body = { token, idToken };
+    }
+    user.value = (await api<{ user: SessionUser }>('/auth/liff/link', { body })).user;
+    return true;
+  }
+
+  return { user, loaded, fetchMe, login, logout, loginAsMockStaff, loginWithLiff, linkLine };
 });

@@ -42,6 +42,8 @@ export const router = createRouter({
     { path: '/dashboard', component: () => import('@/views/dashboard/DashboardView.vue'), meta: { allowedRoles: ['OWNER', 'MANAGER'] } },
     { path: '/schedule', component: () => import('@/views/schedule/ScheduleView.vue'), meta: { allowedRoles: ['MANAGER', 'OWNER'] } },
     { path: '/admin', component: () => import('@/views/admin/AdminView.vue'), meta: { allowedRoles: ['ADMIN', 'OWNER'] } },
+    // Opened from the invite link an admin sends: links this LINE account to a staff account (no sign-in needed first).
+    { path: '/liff/link', component: () => import('@/views/liff/LiffLinkView.vue'), meta: { public: true } },
     { path: '/liff/clock-in', component: () => import('@/views/liff/LiffClockInView.vue'), meta: { allowedRoles: ['STAFF'] } },
     { path: '/liff/stock', component: () => import('@/views/liff/LiffStockView.vue'), meta: { allowedRoles: ['STAFF', 'ADMIN', 'MANAGER'] } },
 
@@ -54,7 +56,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   if (!auth.loaded) await auth.fetchMe();
 
-  const isLiff = to.path.startsWith('/liff/');
+  const isLiff = to.path.startsWith('/liff/') && !to.meta.public;
 
   if (!auth.user && isLiff) {
     try {

@@ -1,4 +1,5 @@
 import { env } from '../lib/env';
+import { HttpError } from '../lib/http';
 
 export interface FlexMessage {
   altText: string;
@@ -28,6 +29,20 @@ export async function pushFlex(lineUserId: string | null | undefined, message: F
   } catch (err) {
     console.error('LINE push error', err);
   }
+}
+
+/** Verify a LIFF ID token with LINE and return the LINE user id (`sub`). Throws HttpError 503/401. */
+export async function verifyLineIdToken(idToken: string): Promise<string> {
+  if (!env.lineLoginChannelId) throw new HttpError(503, 'LINE LIFF is not configured (VITE_LINE_LIFF_ID)');
+  const verify = await fetch('https://api.line.me/oauth2/v2.1/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ id_token: idToken, client_id: env.lineLoginChannelId }),
+  });
+  if (!verify.ok) throw new HttpError(401, 'LINE ID token verification failed');
+  const claims = (await verify.json()) as { sub?: string };
+  if (!claims.sub) throw new HttpError(401, 'LINE ID token has no subject');
+  return claims.sub;
 }
 
 /**

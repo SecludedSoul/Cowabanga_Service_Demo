@@ -5,9 +5,11 @@ import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
 import { INGREDIENT_TYPES, TYPE_LABEL, usableInRecipe } from '../lib/stockTypes';
 import { requireRole, verifyToken } from '../middleware/auth';
+import { staffRouter } from './adminStaff';
 
 export const adminRouter = Router();
 adminRouter.use(verifyToken, requireRole(['ADMIN', 'OWNER']));
+adminRouter.use('/staff', staffRouter);
 
 const dec = (n: number) => new Prisma.Decimal(n.toFixed(2));
 const price = z.number().min(0).max(100_000);
