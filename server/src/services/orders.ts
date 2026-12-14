@@ -384,7 +384,7 @@ export async function completeOrder(orderId: string) {
  * Stock already auto-deducted is intentionally NOT restored: food may already be prepared;
  * correcting stock is a deliberate MANUAL_ADJUST by a manager.
  */
-export async function voidOrder(orderId: string, actorId: string, reason: string) {
+export async function voidOrder(orderId: string, actorId: string, reason: string, returnStock: boolean) {
   await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new HttpError(404, 'Order not found');
@@ -403,6 +403,9 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
         voidedAt: new Date(),
       },
     });
+    // The caller says whether the ingredients go back on the shelf: yes for an order keyed in by mistake, no when the food
+    // was really made. Same routine as a confirmed rejection (same batches, ORDER_RESTORE rows, safe to run twice).
+    const stockRowsRestored = returnStock ? await restoreOrderStock(tx, { orderId, actorId, reason: `Void ${order.orderNumber}: ${reason}` }) : 0;
     await tx.auditLog.create({
       data: {
         actorId,
@@ -415,6 +418,8 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
           totalAmount: order.totalAmount.toString(),
           previousOrderStatus: order.orderStatus,
           previousPaymentStatus: order.paymentStatus,
+          stockReturned: returnStock,
+          stockRowsRestored,
         },
       },
     });

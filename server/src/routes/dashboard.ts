@@ -129,7 +129,7 @@ dashboardRouter.get('/summary', async (_req, res) => {
       detail = `${a.action === 'SHIFT_VERIFY' ? 'Clock-in verified' : 'Clock-in rejected'} by ${a.actor.displayName}${att ? ` · ${hhmm.format(att.clockInAt)} BKK` : ''}`;
     } else if (a.action === 'VOID_ORDER') {
       title = `Order #${String(meta.orderNumber ?? '')} (${String(meta.totalAmount ?? '')} THB)`;
-      detail = `Voided by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+      detail = `Voided by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}${meta.stockReturned === true ? ' · stock returned' : meta.stockReturned === false ? ' · stock not returned' : ''}`;
     } else if (a.action === 'REJECT_ORDER' || a.action === 'REJECT_CONFIRM' || a.action === 'REJECT_RETURN') {
       title = `Order #${String(meta.orderNumber ?? '')}${meta.totalAmount ? ` (${String(meta.totalAmount)} THB)` : ''}`;
       const what = a.action === 'REJECT_ORDER' ? 'Rejected by the kitchen' : a.action === 'REJECT_CONFIRM' ? 'Rejection confirmed' : 'Rejection sent back to the kitchen';
