@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import VoidOrderModal from '@/components/VoidOrderModal.vue';
 import { api, ApiError } from '@/lib/api';
+import { methodLabel } from '@/lib/deliveryPlatforms';
 import { bangkokClock, formatTHB } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
 import type { Order } from '@/lib/types';
@@ -82,7 +83,7 @@ async function submitVoid(reason: string, returnStock: boolean) {
         </li>
       </ul>
       <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-        <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ o.paymentMethod }}</span>
+        <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}</span>
         <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
       </div>
       <p v-if="o.paymentStatus === 'VOID' && o.voidReason" class="font-body text-body-sm text-danger">Voided: {{ o.voidReason }}</p>
