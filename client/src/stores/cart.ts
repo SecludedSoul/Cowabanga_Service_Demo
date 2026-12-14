@@ -35,6 +35,8 @@ export const useCartStore = defineStore('cart', () => {
   const lines = ref<CartLine[]>([]);
   const payNow = ref(true);
   const paymentMethod = ref<PaymentMethod>('CASH');
+  /** Which delivery platform, when paymentMethod is DELIVERY (Grab / LINE MAN / ShopeeFood). Required then. */
+  const deliveryPlatform = ref<string | null>(null);
   const submitting = ref(false);
 
   const itemCount = computed(() => lines.value.reduce((n, l) => n + l.quantity, 0));
@@ -76,6 +78,7 @@ export const useCartStore = defineStore('cart', () => {
     lines.value = [];
     payNow.value = true;
     paymentMethod.value = 'CASH';
+    deliveryPlatform.value = null;
   }
 
   async function submit(): Promise<{ order: Order; stockWarnings: StockWarning[] }> {
@@ -91,6 +94,7 @@ export const useCartStore = defineStore('cart', () => {
             ...(l.addOnIds.length ? { addOns: l.addOnIds } : {}),
           })),
           paymentMethod: paymentMethod.value,
+          ...(paymentMethod.value === 'DELIVERY' ? { deliveryPlatform: deliveryPlatform.value } : {}),
           payNow: payNow.value,
         },
       });
@@ -101,5 +105,5 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  return { lines, payNow, paymentMethod, submitting, itemCount, total, add, change, clear, submit };
+  return { lines, payNow, paymentMethod, deliveryPlatform, submitting, itemCount, total, add, change, clear, submit };
 });

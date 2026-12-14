@@ -132,8 +132,8 @@ export const useOrdersStore = defineStore('orders', () => {
   async function returnToKitchen(id: string, note = '') {
     upsert((await api<{ order: Order }>(`/orders/${id}/reject/return`, { method: 'POST', body: { note: note.trim() || null } })).order);
   }
-  async function pay(id: string, paymentMethod: PaymentMethod) {
-    upsert((await api<{ order: Order }>(`/orders/${id}/pay`, { body: { paymentMethod } })).order);
+  async function pay(id: string, paymentMethod: PaymentMethod, deliveryPlatform?: string | null) {
+    upsert((await api<{ order: Order }>(`/orders/${id}/pay`, { body: { paymentMethod, ...(paymentMethod === 'DELIVERY' ? { deliveryPlatform } : {}) } })).order);
   }
 
   return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, reject, confirmReject, returnToKitchen, pay };

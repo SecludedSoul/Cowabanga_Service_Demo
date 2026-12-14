@@ -92,6 +92,8 @@ export interface Order {
   rejectConfirmedAt: string | null;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
+  /** GRAB / LINEMAN / SHOPEEFOOD when paymentMethod is DELIVERY (null for other methods and older Delivery orders). */
+  deliveryPlatform: string | null;
   subtotal: number;
   totalAmount: number;
   cashierName: string;
@@ -226,6 +228,8 @@ export interface DashboardSummary {
   };
   staff: { scheduled: number; clockedIn: number; verified: number; pending: number };
   paymentMix: Array<{ method: PaymentMethod; amount: number; orders: number }>;
+  /** Delivery sales split by platform; platform null = older orders made before platforms were recorded. */
+  deliveryBreakdown: Array<{ platform: string | null; label: string; amount: number; orders: number }>;
   topPizzas: Array<{ name: string; quantity: number; revenue: number }>;
   alerts: Array<{ ingredient: string; type: IngredientType; unit: string; onHand: number; threshold: number; kind: 'LOW_STOCK' | 'EXPIRING'; daysLeft: number | null }>;
   feed: Array<{ id: string; action: string; title: string; detail: string; createdAt: string }>;

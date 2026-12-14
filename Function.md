@@ -29,7 +29,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
   - A pizza with one size and no add-ons configured goes straight into the cart. Drinks go straight into the cart.
   - The window has a fixed size and scrolls inside, so a long menu never breaks the layout.
 - **Cart:** quantity +/-, remove, lines show size, halves and `+ add-on` notes; identical lines merge (same pizza, size, halves and add-ons). The server recalculates every price; the client only sends ids.
-- **Pay Now or Pay Later**, with payment category **Cash / PromptPay / Card / Delivery** (Delivery is only a label for delivery-platform orders taken at the counter; there is no delivery integration).
+- **Pay Now or Pay Later**, with payment category **Cash / PromptPay / Card / Delivery** (Delivery is only a label for delivery-platform orders taken at the counter; there is no delivery integration). Choosing **Delivery** shows **Grab / LINE MAN / ShopeeFood** and one must be picked before the order can be sent (or an unpaid order marked paid as Delivery); the ticket then reads "Delivery · Grab". More platforms can be added later with one line each in the code.
 - **Cash calculator:** when the payment is Cash, a window opens to take the money: total due, keypad (also works from a keyboard), banknote shortcuts (+20 / +50 / +100 / +500 / +1000, they add up), **Exact**, and the **change to give back** (or "still to pay" in red). Confirm is only possible once the received amount covers the total. It opens on **Pay Now + Cash** when sending the order, and on **Mark paid + Cash** in the Active orders drawer for Pay Later orders; the change is repeated in the confirmation toast. Other methods skip it. The amount received is only a helper and is not stored; the order is recorded as paid for its exact total.
 - **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
 - **Counter-only orders:** if every item in the cart is switched off for the kitchen in Admin (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
@@ -102,11 +102,11 @@ Every create / update / delete here writes an audit log entry.
 ## 7. Owner dashboard (`/dashboard`)
 
 - Today's sales, number of paid orders, and a comparison with the same day last week (sales counted by paid time on the Bangkok day, VOID excluded).
-- **Payment mix** chart with a table (Cash / PromptPay / Card / Delivery).
+- **Payment mix** chart with a table (Cash / PromptPay / Card / Delivery); under Delivery the table lists each platform (Grab / LINE MAN / ShopeeFood) with its orders and amount, plus "Not recorded" for older Delivery orders.
 - **Top pizzas** (Half & Half credits half a pizza and half the revenue to each flavour; slices count by their portion factor).
 - **Stock alerts:** low stock and expiring batches, with the item kind.
 - **Attendance** for today's shifts and a recent **audit feed**.
-- **CSV export** of the day's orders.
+- **CSV export** of the day's orders (last column: delivery platform).
 
 ## 8. Staff and shifts
 
@@ -123,7 +123,7 @@ Every create / update / delete here writes an audit log entry.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 12 tables, 9 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 12 tables, 10 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
@@ -136,4 +136,4 @@ Every create / update / delete here writes an audit log entry.
 
 ## 11. Out of scope
 
-Delivery-platform integrations (LINE MAN etc.), receipt OCR, customer-facing order tracking or marketing broadcasts, tax invoices / accounting, thermal printer drivers. Not tested with real LINE LIFF or on physical devices yet; there are no automated tests.
+Delivery-platform integrations (automatic orders from Grab / LINE MAN / ShopeeFood, commission or fee tracking; only the platform name is recorded by hand), receipt OCR, customer-facing order tracking or marketing broadcasts, tax invoices / accounting, thermal printer drivers. Not tested with real LINE LIFF or on physical devices yet; there are no automated tests.
