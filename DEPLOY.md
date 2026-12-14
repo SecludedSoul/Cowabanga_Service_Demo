@@ -38,7 +38,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 
 1. **Use a separate production database.** The demo seed and all test data (voided test orders, audit rows, a few stock
    movements) live in whichever database `server/.env` points to.
-2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production.
+2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production. Real staff are added in **Admin > Staff & LINE** (create the account, tap **Invite**, send the one-time link; the person opens it in LINE and taps the button to link their LINE). Deactivate the demo staff there once real ones exist.
 3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent, never overwrites existing rows). It is not run on Railway. To copy a catalogue (menus, sizes, add-ons, ingredient kinds) from another database use `server/prisma/catalog-sync.ts` (`sync` is additive, `replace` is a one-off overwrite; both dry-run by default), see `Claude.md`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
 5. LINE: set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.

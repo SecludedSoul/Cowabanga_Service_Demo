@@ -14,7 +14,8 @@ Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` an
 | `/liff/stock` | phone | STAFF, ADMIN, MANAGER |
 | `/dashboard` | desktop | OWNER, MANAGER |
 | `/schedule` | desktop | MANAGER, OWNER |
-| `/admin` | desktop | ADMIN, OWNER |
+| `/admin` (menus, ingredients, **Staff & LINE**, stock adjust) | desktop | ADMIN, OWNER |
+| `/liff/link?token=…` (opened from an invite link) | phone, inside LINE | anyone holding a valid invite |
 
 Access is checked twice: the router blocks screens by role, and every API route re-checks the role. **HeadShift** is not a role: it is read from the `shifts` table for the day (the staff member the manager marked as head of that shift).
 In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher between two demo staff (Beam S. = HeadShift, Top P. = Line Cook).
