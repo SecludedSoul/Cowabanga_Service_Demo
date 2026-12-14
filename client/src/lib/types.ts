@@ -1,6 +1,6 @@
 export type UserRole = 'OWNER' | 'MANAGER' | 'ADMIN' | 'CASHIER' | 'STAFF';
 export type MenuCategory = 'SIGNATURE_PIZZA' | 'DRINK' | 'ADD_ON';
-export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED';
+export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED' | 'REJECT_PENDING' | 'REJECTED';
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'VOID';
 export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD' | 'DELIVERY';
 /** RAW bought ingredient · PREP made in-house · RESALE bought and sold as-is · SUPPLY consumables (no expiry). */
@@ -64,6 +64,16 @@ export interface Order {
   /** false = nothing in this order is made in the kitchen: it starts as READY and never appears on the kitchen screen. */
   needsKitchen: boolean;
   orderStatus: OrderStatus;
+  /** Reject flow: the kitchen rejected the order and the counter has not decided yet (REJECT_PENDING) or has confirmed it (REJECTED). */
+  statusBeforeReject: OrderStatus | null;
+  rejectReasons: string[];
+  rejectNote: string | null;
+  rejectedByName: string | null;
+  rejectedAt: string | null;
+  rejectResolution: string | null;
+  rejectResolutionNote: string | null;
+  rejectConfirmedByName: string | null;
+  rejectConfirmedAt: string | null;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   subtotal: number;

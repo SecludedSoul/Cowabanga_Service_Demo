@@ -5,7 +5,7 @@ import type { Order, PaymentMethod } from '@/lib/types';
 
 // In-flight orders, plus handed-over orders that still owe payment (pay-after-service).
 const isActive = (o: Order) =>
-  (['NEW', 'PREPARING', 'READY'].includes(o.orderStatus) && o.paymentStatus !== 'VOID') ||
+  (['NEW', 'PREPARING', 'READY', 'REJECT_PENDING'].includes(o.orderStatus) && o.paymentStatus !== 'VOID') ||
   (o.orderStatus === 'COMPLETED' && o.paymentStatus === 'UNPAID');
 
 export const useOrdersStore = defineStore('orders', () => {
@@ -73,9 +73,21 @@ export const useOrdersStore = defineStore('orders', () => {
   const accept = (id: string) => act(id, 'accept');
   const markReady = (id: string) => act(id, 'ready');
   const complete = (id: string) => act(id, 'complete');
+  /** Kitchen: reject the whole order (the counter must confirm). */
+  async function reject(id: string, reasons: string[], note: string) {
+    upsert((await api<{ order: Order }>(`/orders/${id}/reject`, { method: 'POST', body: { reasons, note: note.trim() || null } })).order);
+  }
+  /** Counter: confirm the rejection (stock goes back, the sale no longer counts). */
+  async function confirmReject(id: string, resolution: string, note: string) {
+    upsert((await api<{ order: Order }>(`/orders/${id}/reject/confirm`, { method: 'POST', body: { resolution, note: note.trim() || null } })).order);
+  }
+  /** Counter: the kitchen makes the order after all. */
+  async function returnToKitchen(id: string, note = '') {
+    upsert((await api<{ order: Order }>(`/orders/${id}/reject/return`, { method: 'POST', body: { note: note.trim() || null } })).order);
+  }
   async function pay(id: string, paymentMethod: PaymentMethod) {
     upsert((await api<{ order: Order }>(`/orders/${id}/pay`, { body: { paymentMethod } })).order);
   }
 
-  return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, pay };
+  return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, reject, confirmReject, returnToKitchen, pay };
 });

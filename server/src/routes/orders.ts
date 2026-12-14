@@ -6,10 +6,14 @@ import {
   advanceKitchenStatus,
   completeOrder,
   createOrder,
+  confirmReject,
   listOrders,
   markPaid,
+  rejectOrder,
+  returnRejectedToKitchen,
   voidOrder,
 } from '../services/orders';
+import { KITCHEN_REASON_CODES, RESOLUTION_CODES } from '../lib/rejectReasons';
 import { addSseClient } from '../services/sse';
 
 export const ordersRouter = Router();
@@ -92,4 +96,27 @@ ordersRouter.post('/:id/void', requireRole(['MANAGER', 'OWNER']), async (req, re
   const { id } = idParam.parse(req.params);
   const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
   res.json({ order: await voidOrder(id, req.user!.id, reason) });
+});
+
+// ---- Reject flow: the kitchen rejects, the counter confirms or sends it back. Not a void; every step is audited. ----
+
+// POST /api/orders/:id/reject  { reasons[], note? } — kitchen staff who are clocked in (managers/owners too)
+ordersRouter.post('/:id/reject', requireRole([...KITCHEN]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z.object({ reasons: z.array(z.enum(KITCHEN_REASON_CODES)).min(1).max(5), note: z.string().trim().max(300).nullish() }).parse(req.body);
+  res.json({ order: await rejectOrder(id, req.user!, body.reasons, body.note ?? null) });
+});
+
+// POST /api/orders/:id/reject/confirm  { resolution, note? } — counter: final, returns stock
+ordersRouter.post('/:id/reject/confirm', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z.object({ resolution: z.enum(RESOLUTION_CODES), note: z.string().trim().max(300).nullish() }).parse(req.body);
+  res.json({ order: await confirmReject(id, req.user!, body.resolution, body.note ?? null) });
+});
+
+// POST /api/orders/:id/reject/return  { note? } — counter: the kitchen makes it after all
+ordersRouter.post('/:id/reject/return', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z.object({ note: z.string().trim().max(300).nullish() }).parse(req.body);
+  res.json({ order: await returnRejectedToKitchen(id, req.user!, body.note ?? null) });
 });

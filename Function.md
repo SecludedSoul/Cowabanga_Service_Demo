@@ -33,6 +33,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
 - **Counter-only orders:** if every item in the cart is switched off for the kitchen in Admin (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
 - **Active orders drawer:** live list with status, items and add-ons; mark paid (choose method), hand over, and see handed-over-but-unpaid orders until they are paid.
+- **Rejected orders:** a red bar under the header, a message and a vibration when the kitchen rejects an order; "Review" opens a window with the kitchen's reasons, the items and whether it was paid, where the cashier picks what happened with the customer and confirms the cancellation (stock returns) or sends it back to the kitchen.
 - Live clock (Bangkok time), connection indicator, sign-out.
 
 ## 3. Kitchen (`/liff/orders`)
@@ -42,12 +43,14 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **New-order alerts** (switch at the top): two-note chime, vibration, banner, flashing tab title, browser notification when the page is hidden and permitted, and a screen wake lock. Also announces orders that arrived while the connection was down.
   Limits: needs one tap to turn on, the page must stay open, and iOS Safari / LINE's in-app browser have no browser notifications (chime and banner still work).
 - Handed-over orders that still await payment belong to the cashier and are hidden here.
+- **Reject order** button on NEW / PREPARING tickets: tick the reasons (ingredient ran out, equipment, too busy, cannot make it now, other + note), confirm "are you sure", and the ticket turns red and waits for the cashier; it returns to normal if the cashier sends it back.
 - **Only what the kitchen makes:** an order with nothing to cook (all items "Send to kitchen" off) never appears here, and in a mixed order (pizza + Coke) only the kitchen items are listed. Tickets are oldest first, so the newest is at the bottom; each shows a **Queue number** (place in the work line, ready orders get none) and the **time it came in** (Bangkok), next to the order number and timer.
 
 ## 4. Orders, payment and stock rules (server)
 
 - Order status `NEW -> PREPARING -> READY -> COMPLETED` (an order with no kitchen items is created directly as `READY`); payment status `UNPAID -> PAID` or `VOID`. Pay-Later orders can be handed over before payment.
 - **Void** (MANAGER/OWNER only, reason required) keeps the order and writes an audit log. Orders and order lines are never deleted. Void does not restore stock.
+- **Reject order** (kitchen cannot make it, a different thing from Void): the kitchen rejects the whole order with ticked reasons and an "are you sure" step (clocked-in staff only), the order waits as `REJECT_PENDING`, and the cashier either confirms (picks what happened with the customer; stock is returned in full, the sale stops counting, a paid order must be refunded by hand) or sends it back to the kitchen. Every step is audited (`REJECT_ORDER`, `REJECT_CONFIRM`, `REJECT_RETURN`) and shown in the dashboard feed. While pending or rejected the order cannot be voided, paid or handed over.
 - **FIFO stock deduction** inside one transaction: oldest expiry first (items with no expiry last), every deduction logged as a stock transaction. Fractional needs are summed across the whole order and rounded once (8 slices of one pizza = exactly 1 dough ball).
 - **Sizes:** one recipe per pizza, scaled per size by a portion factor (placeholders: Medium 1, Small 0.6, Slice 0.125, adjustable in Admin).
 - **Half & Half:** no recipe of its own; each flavour's recipe is deducted at half a portion of the chosen size.
@@ -113,12 +116,12 @@ Every create / update / delete here writes an audit log entry.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 12 tables, 7 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 12 tables, 8 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
 
-- LINE Messaging API push of new orders to clocked-in LINE_COOK staff (the per-menu "send to kitchen" switch is already built; the push, LINE account linking, Reject order and multi-duty shifts are still planned: `docs/LINE-NOTIFY-PLAN.md`).
+- LINE Messaging API push of new orders to clocked-in LINE_COOK staff (the per-menu "send to kitchen" switch is already built; the push, LINE account linking and multi-duty shifts are still planned: `docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
