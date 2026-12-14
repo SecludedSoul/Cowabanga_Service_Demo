@@ -98,8 +98,9 @@ ordersRouter.post('/:id/complete', requireRole([...COUNTER]), async (req, res) =
 // POST /api/orders/:id/void  { reason } — soft cancel, MANAGER/OWNER only, audited. No DELETE route exists by design.
 ordersRouter.post('/:id/void', requireRole(['MANAGER', 'OWNER']), async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body);
-  res.json({ order: await voidOrder(id, req.user!.id, reason) });
+  // returnStock is required (no default): the caller must say whether the ingredients go back to stock.
+  const { reason, returnStock } = z.object({ reason: z.string().trim().min(3).max(300), returnStock: z.boolean() }).parse(req.body);
+  res.json({ order: await voidOrder(id, req.user!.id, reason, returnStock) });
 });
 
 // ---- Reject flow: the kitchen rejects, the counter confirms or sends it back. Not a void; every step is audited. ----

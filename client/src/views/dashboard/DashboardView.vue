@@ -6,6 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import { formatTHB, formatTHBLong } from '@/lib/format';
 import { TYPE_LABEL } from '@/lib/types';
 import type { DashboardSummary } from '@/lib/types';
+import TodayOrders from '@/components/TodayOrders.vue';
 import PaymentMixChart from './PaymentMixChart.vue';
 
 const data = ref<DashboardSummary | null>(null);
@@ -179,6 +180,13 @@ onBeforeUnmount(() => window.clearInterval(poll));
             </li>
           </ul>
         </article>
+      </section>
+
+      <!-- Today's orders: where a mistaken order is voided -->
+      <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="Today's orders">
+        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Corrections</span><h2 class="font-headline text-headline-md uppercase">Today's orders</h2></div>
+        <p class="font-body text-body-sm text-dark-on-surface-variant">Void an order that should never have been rung up. It leaves today's sales and stays in the records with your name and reason.</p>
+        <TodayOrders :refresh-key="data.generatedAt" @voided="load" />
       </section>
     </template>
   </DesktopShell>
