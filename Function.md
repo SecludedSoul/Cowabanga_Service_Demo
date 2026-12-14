@@ -43,6 +43,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **New-order alerts** (switch at the top): two-note chime, vibration, banner, flashing tab title, browser notification when the page is hidden and permitted, and a screen wake lock. Also announces orders that arrived while the connection was down.
   Limits: needs one tap to turn on, the page must stay open, and iOS Safari / LINE's in-app browser have no browser notifications (chime and banner still work).
 - Handed-over orders that still await payment belong to the cashier and are hidden here.
+- **LINE message for new orders** (needs LINE configured and accounts linked; in demo mode it prints to the server log): when an order with kitchen items is placed, clocked-in LINE_COOK staff of the day get a short text with the order number, the kitchen items and a link that opens this page inside LINE; if nobody is clocked in it goes to the HeadShift. Orders arriving within 60 seconds of the last message are merged into one. Water-only orders send nothing.
 - **Reject order** button on NEW / PREPARING tickets: tick the reasons (ingredient ran out, equipment, too busy, cannot make it now, other + note), confirm "are you sure", and the ticket turns red and waits for the cashier; it returns to normal if the cashier sends it back.
 - **Only what the kitchen makes:** an order with nothing to cook (all items "Send to kitchen" off) never appears here, and in a mixed order (pizza + Coke) only the kitchen items are listed. Tickets are oldest first, so the newest is at the bottom; each shows a **Queue number** (place in the work line, ready orders get none) and the **time it came in** (Bangkok), next to the order number and timer.
 
@@ -121,7 +122,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 10. Not built yet (planned)
 
-- LINE Messaging API push of new orders to clocked-in LINE_COOK staff (the per-menu "send to kitchen" switch is already built; the push, LINE account linking and multi-duty shifts are still planned: `docs/LINE-NOTIFY-PLAN.md`).
+- LINE account linking for staff (Admin Invite/Unlink + staff management), real LINE credentials and multi-duty shifts. The kitchen LINE message itself is built (see section 3) but only reaches real phones once accounts are linked and LINE is configured ( `docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).

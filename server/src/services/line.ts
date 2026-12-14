@@ -30,9 +30,46 @@ export async function pushFlex(lineUserId: string | null | undefined, message: F
   }
 }
 
+/**
+ * Link to a page of the app for use inside a LINE message. With a LIFF id it is a LIFF deep link
+ * (https://liff.line.me/<id>/liff/orders): it opens inside LINE and signs the staff member in. This needs the LIFF
+ * app's Endpoint URL to be the site root, because LINE appends the path to it. Without a LIFF id (demo) it is a plain web link.
+ */
+export function appLink(path: string): string {
+  if (env.lineLiffId) return `https://liff.line.me/${env.lineLiffId}${path}`;
+  return `${env.appUrl.replace(/\/$/, '')}${path}`;
+}
+
+/**
+ * Push a plain text message to a LINE user. Same rules as pushFlex: logged to the console when there is no access
+ * token (demo), and it never throws. Returns true when LINE accepted the message (or when only logging).
+ */
+export async function pushText(lineUserId: string | null | undefined, text: string): Promise<boolean> {
+  if (!lineUserId) return false;
+  if (!env.lineChannelAccessToken) {
+    console.log(`[LINE text → ${lineUserId}]\n${text}`);
+    return true;
+  }
+  try {
+    const res = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.lineChannelAccessToken}` },
+      body: JSON.stringify({ to: lineUserId, messages: [{ type: 'text', text: text.slice(0, 4900) }] }),
+    });
+    if (!res.ok) {
+      console.error('LINE push failed', res.status, await res.text().catch(() => ''));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('LINE push error', err);
+    return false;
+  }
+}
+
 /** Flex bubble asking the HeadShift to approve a clock-in. */
 export function clockInRequestFlex(staffName: string, clockInTime: string, duty: string): FlexMessage {
-  const link = env.appUrl ? `${env.appUrl.replace(/\/$/, '')}/liff/clock-in` : undefined;
+  const link = env.lineLiffId || env.appUrl ? appLink('/liff/clock-in') : undefined;
   return {
     altText: `${staffName} is waiting for clock-in approval`,
     contents: {

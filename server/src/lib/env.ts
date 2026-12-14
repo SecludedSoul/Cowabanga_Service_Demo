@@ -34,4 +34,8 @@ export const env = {
   /** Numeric LINE Login channel id = the part of the LIFF ID before the dash. */
   lineLoginChannelId: (process.env.VITE_LINE_LIFF_ID ?? '').split('-')[0] || undefined,
   lineChannelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined,
+  /** The full LIFF id (VITE_LINE_LIFF_ID): deep links into the LIFF app are https://liff.line.me/<id>/<path>. */
+  lineLiffId: process.env.VITE_LINE_LIFF_ID || undefined,
+  /** Kitchen LINE messages: orders arriving within this many seconds of the last message are merged into one. */
+  lineBatchMs: Math.max(0, Number(process.env.LINE_BATCH_SECONDS ?? 60) || 0) * 1000,
 };

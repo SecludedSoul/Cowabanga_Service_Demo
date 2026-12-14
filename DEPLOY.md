@@ -30,7 +30,8 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `LIFF_MOCK` | `false` for real users. `true` lets anyone sign in as demo staff without LINE. |
 | `VITE_LIFF_MOCK` | `false` for real users. Read at **build** time, so redeploy after changing it. |
 | `VITE_LINE_LIFF_ID` | Your LIFF ID (also used by the server to derive the LINE Login channel id) |
-| `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, Flex messages are logged, not sent. |
+| `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, LINE messages (kitchen new-order text, clock-in approval) are printed to the server log, not sent. |
+| `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
 
 ## Before the first real use
 
@@ -39,7 +40,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production.
 3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent, never overwrites existing rows). It is not run on Railway. To copy a catalogue (menus, sizes, add-ons, ingredient kinds) from another database use `server/prisma/catalog-sync.ts` (`sync` is additive, `replace` is a one-off overwrite; both dry-run by default), see `Claude.md`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
-5. LINE: add `https://<your-domain>/liff/orders` etc. as the LIFF endpoint URL.
+5. LINE: set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.
 
 ## Local production smoke test
 

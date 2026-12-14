@@ -7,6 +7,7 @@ import { SIZE_LABEL } from '../lib/sizes';
 import { bangkokDateString, shiftDateValue } from '../lib/time';
 import { COUNTER_REJECT_RESOLUTIONS, KITCHEN_REJECT_REASONS, type CounterRejectResolution, type KitchenRejectReason } from '../lib/rejectReasons';
 import { deductStockFifo, restoreOrderStock, type StockWarning } from './fifo';
+import { notifyKitchenOfOrder } from './kitchenNotify';
 import { broadcast } from './sse';
 
 const orderInclude = {
@@ -294,6 +295,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
 
       const dto = await loadOrderDto(orderId);
       publish(dto, 'order.created');
+      notifyKitchenOfOrder(dto); // LINE message to the clocked-in cooks (best effort, never fails the order)
       return { order: dto, stockWarnings: warnings as StockWarning[] };
     } catch (err) {
       const isNumberCollision = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
