@@ -33,6 +33,11 @@ export const env = {
   liffMock: process.env.LIFF_MOCK === 'true',
   /** Numeric LINE Login channel id = the part of the LIFF ID before the dash. */
   lineLoginChannelId: (process.env.VITE_LINE_LIFF_ID ?? '').split('-')[0] || undefined,
+  /**
+   * Switched OFF for now (everyone on shift can reject, the shift grid is not used yet). Set REJECT_REQUIRES_CLOCK_IN=true to
+   * require STAFF to be clocked in today before they can reject an order; no code change needed.
+   */
+  rejectRequiresClockIn: process.env.REJECT_REQUIRES_CLOCK_IN === 'true',
   lineChannelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined,
   /** The full LIFF id (VITE_LINE_LIFF_ID): deep links into the LIFF app are https://liff.line.me/<id>/<path>. */
   lineLiffId: process.env.VITE_LINE_LIFF_ID || undefined,

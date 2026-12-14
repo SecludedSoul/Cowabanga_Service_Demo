@@ -31,6 +31,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `VITE_LIFF_MOCK` | `false` for real users. Read at **build** time, so redeploy after changing it. |
 | `VITE_LINE_LIFF_ID` | Your LIFF ID (also used by the server to derive the LINE Login channel id) |
 | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, LINE messages (kitchen new-order text, clock-in approval) are printed to the server log, not sent. |
+| `REJECT_REQUIRES_CLOCK_IN` | Optional, default off. Set `true` to let only kitchen staff who are clocked in today reject an order (managers and owners are exempt). Off for now because shifts are not used yet. Turning it on needs no code change, only a restart. |
 | `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
 
 ## Before the first real use

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
+import { env } from '../lib/env';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
 import { SIZE_LABEL } from '../lib/sizes';
@@ -427,9 +428,12 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
 // Kitchen cannot make an order (e.g. an ingredient ran out) -> REJECT_PENDING; the counter then either confirms it
 // (REJECTED, stock returned) or sends it back to the kitchen. Never a void and never a delete: every step is audited.
 
-/** Staff rejecting from the kitchen must be clocked in today (managers and owners are not on the shift grid). */
+/**
+ * Staff rejecting from the kitchen must be clocked in today (managers and owners are not on the shift grid).
+ * Currently switched off (REJECT_REQUIRES_CLOCK_IN, default false) because shifts are not used yet.
+ */
 async function assertOnShift(actor: { id: string; role: string }) {
-  if (actor.role !== 'STAFF') return;
+  if (!env.rejectRequiresClockIn || actor.role !== 'STAFF') return;
   const log = await prisma.attendanceLog.findFirst({
     where: { staffId: actor.id, clockOutAt: null, status: { not: 'REJECTED' }, shift: { shiftDate: shiftDateValue(bangkokDateString()) } },
     select: { id: true },
