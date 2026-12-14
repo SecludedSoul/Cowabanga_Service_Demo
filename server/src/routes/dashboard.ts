@@ -5,6 +5,7 @@ import { toCsv } from '../lib/csv';
 import { prisma } from '../lib/prisma';
 import { bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDateValue } from '../lib/time';
 import { tracksExpiry } from '../lib/stockTypes';
+import { DELIVERY_PLATFORMS, DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
 import { requireRole, verifyToken } from '../middleware/auth';
 
 export const dashboardRouter = Router();
@@ -31,13 +32,20 @@ dashboardRouter.get('/summary', async (_req, res) => {
   const lastWeek = bangkokDayRange(new Date(now.getTime() - 7 * DAY_MS));
   const todayDate = shiftDateValue(bangkokDateString(now));
 
-  const [sales, lastWeekSales, ordersToday, mix, topRows, ingredients, shifts, audit] = await Promise.all([
+  const [sales, lastWeekSales, ordersToday, mix, deliveryMix, topRows, ingredients, shifts, audit] = await Promise.all([
     salesBetween(start, end),
     salesBetween(lastWeek.start, lastWeek.end),
     prisma.order.count({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' } } }),
     prisma.order.groupBy({
       by: ['paymentMethod'],
       where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
+      _sum: { totalAmount: true },
+      _count: true,
+    }),
+    // Delivery sales split by platform (null = a Delivery order made before platforms were recorded)
+    prisma.order.groupBy({
+      by: ['deliveryPlatform'],
+      where: { paymentStatus: 'PAID', paymentMethod: 'DELIVERY', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
       _sum: { totalAmount: true },
       _count: true,
     }),
@@ -84,6 +92,15 @@ dashboardRouter.get('/summary', async (_req, res) => {
     method,
     amount: mixByMethod[method]?.amount ?? 0,
     orders: mixByMethod[method]?.orders ?? 0,
+  }));
+
+  // Always all platforms in a fixed order, plus "not recorded" only when there is such an order.
+  const deliveryByPlatform = new Map(deliveryMix.map((d) => [d.deliveryPlatform, { amount: d._sum.totalAmount?.toNumber() ?? 0, orders: d._count }]));
+  const deliveryBreakdown = [...DELIVERY_PLATFORMS, ...(deliveryByPlatform.has(null) ? [null] : [])].map((code) => ({
+    platform: code,
+    label: code ? DELIVERY_PLATFORM_LABEL[code] : 'Not recorded',
+    amount: deliveryByPlatform.get(code)?.amount ?? 0,
+    orders: deliveryByPlatform.get(code)?.orders ?? 0,
   }));
 
   // --- inventory alerts: low stock (on hand < threshold) and expiring (within the ingredient's alert window)
@@ -163,6 +180,7 @@ dashboardRouter.get('/summary', async (_req, res) => {
     },
     staff,
     paymentMix,
+    deliveryBreakdown,
     topPizzas,
     alerts,
     feed,
@@ -188,8 +206,9 @@ dashboardRouter.get('/daily.csv', async (req, res) => {
     o.orderStatus,
     o.totalAmount.toFixed(2),
     o.voidReason ?? '',
+    o.deliveryPlatform ? DELIVERY_PLATFORM_LABEL[o.deliveryPlatform as DeliveryPlatform] ?? o.deliveryPlatform : '',
   ]);
   res
     .set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="daily_${date}.csv"` })
-    .send(toCsv(['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason'], rows));
+    .send(toCsv(['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform'], rows));
 });

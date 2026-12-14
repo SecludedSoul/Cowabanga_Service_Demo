@@ -235,6 +235,9 @@ model Order {
   orderStatus          OrderStatus   @default(NEW) @map("order_status")
   paymentStatus        PaymentStatus @default(UNPAID) @map("payment_status")
   paymentMethod        PaymentMethod @map("payment_method")
+  // Sub-data of paymentMethod DELIVERY: which platform the order came from (GRAB / LINEMAN / SHOPEEFOOD, list in lib/deliveryPlatforms.ts).
+  // Plain text on purpose so a new platform needs no migration. NULL for every other method and for Delivery orders made before this existed.
+  deliveryPlatform String? @map("delivery_platform")
   subtotal             Decimal       @db.Decimal(10, 2)
   totalAmount          Decimal       @map("total_amount") @db.Decimal(10, 2)
   cashierId            String        @map("cashier_id")

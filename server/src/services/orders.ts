@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
+import { platformForPayment } from '../lib/deliveryPlatforms';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
@@ -35,6 +36,8 @@ export function toOrderDto(o: OrderWithRelations) {
     orderStatus: o.orderStatus,
     paymentStatus: o.paymentStatus,
     paymentMethod: o.paymentMethod,
+    // Which platform a DELIVERY order came from (null for other methods and for Delivery orders made before this existed).
+    deliveryPlatform: o.deliveryPlatform,
     subtotal: o.subtotal.toNumber(),
     totalAmount: o.totalAmount.toNumber(),
     // false = nothing in this order is made in the kitchen (e.g. only water): it skips the kitchen screen.
@@ -108,6 +111,8 @@ export interface CreateOrderLineInput {
 export interface CreateOrderInput {
   items: CreateOrderLineInput[];
   paymentMethod: PaymentMethod;
+  /** Required when paymentMethod is DELIVERY (GRAB / LINEMAN / SHOPEEFOOD); ignored otherwise. */
+  deliveryPlatform?: string | null;
   payNow: boolean;
 }
 
@@ -233,6 +238,8 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   const addOnTotal = (l: (typeof lines)[number]) => l.addOns.reduce((s, a) => s.add(a.price.mul(l.quantity)), new Prisma.Decimal(0));
   const subtotal = lines.reduce((sum, l) => sum.add(l.lineTotal).add(addOnTotal(l)), new Prisma.Decimal(0));
   // An order with nothing to cook (only items switched off for the kitchen) skips it and starts as READY.
+  // Delivery needs a platform (Grab / LINE MAN / ShopeeFood); any other method stores none. Checked before anything is written.
+  const deliveryPlatform = platformForPayment(input.paymentMethod, input.deliveryPlatform);
   const goesToKitchen = lines.some((l) => l.menu.needsKitchen);
 
   // orderNumber has a unique index; if two cashiers collide, retry with a fresh number.
@@ -244,6 +251,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
             orderNumber: await nextOrderNumber(tx),
             orderStatus: goesToKitchen ? 'NEW' : 'READY',
             paymentMethod: input.paymentMethod,
+            deliveryPlatform,
             paymentStatus: input.payNow ? 'PAID' : 'UNPAID',
             paidAt: input.payNow ? new Date() : null,
             subtotal,
@@ -343,10 +351,11 @@ export async function advanceKitchenStatus(orderId: string, to: 'PREPARING' | 'R
 }
 
 /** Settle a Pay Later order. */
-export async function markPaid(orderId: string, method: PaymentMethod) {
+export async function markPaid(orderId: string, method: PaymentMethod, platform?: string | null) {
+  const deliveryPlatform = platformForPayment(method, platform);
   const result = await prisma.order.updateMany({
     where: { id: orderId, paymentStatus: 'UNPAID', orderStatus: { notIn: ['CANCELLED', 'REJECT_PENDING', 'REJECTED'] } },
-    data: { paymentStatus: 'PAID', paymentMethod: method, paidAt: new Date() },
+    data: { paymentStatus: 'PAID', paymentMethod: method, deliveryPlatform, paidAt: new Date() },
   });
   if (result.count === 0) {
     const existing = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true, orderStatus: true } });

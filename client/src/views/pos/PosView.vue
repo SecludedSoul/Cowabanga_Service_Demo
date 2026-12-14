@@ -17,6 +17,7 @@ import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
 import { HALF_HALF_SIZES } from '@/lib/types';
+import { DELIVERY_PLATFORMS, methodLabel } from '@/lib/deliveryPlatforms';
 import type { MenuCategory, MenuItem, Order, PaymentMethod } from '@/lib/types';
 import type { LineOptions } from '@/stores/cart';
 import { useAuthStore } from '@/stores/auth';
@@ -95,8 +96,11 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could no
 const cashFor = ref<{ total: number; title: string; confirmLabel: string; done: (change: number) => Promise<void> } | null>(null);
 const changeNote = (change: number) => (change > 0 ? ` · Change ${formatTHBLong(change)}` : '');
 
+// Delivery needs to know which platform the order came from.
+const needsPlatform = computed(() => cart.paymentMethod === 'DELIVERY' && !cart.deliveryPlatform);
+
 function startSend() {
-  if (!cart.lines.length || cart.submitting) return;
+  if (!cart.lines.length || cart.submitting || needsPlatform.value) return;
   if (cart.payNow && cart.paymentMethod === 'CASH') {
     cashFor.value = { total: cart.total, title: 'Take cash', confirmLabel: 'Received · Send to Kitchen', done: (change) => sendToKitchen(change) };
   } else {
@@ -144,13 +148,18 @@ async function run(order: Order, fn: () => Promise<void>) {
   }
 }
 const paidWith = (o: Order) => payMethodFor.value[o.id] ?? o.paymentMethod;
+// Platform for an unpaid order settled as Delivery: what the cashier picked here, else what the order already has.
+const platformFor = ref<Record<string, string>>({});
+const platformOf = (o: Order) => platformFor.value[o.id] ?? o.deliveryPlatform;
+const cannotSettle = (o: Order) => paidWith(o) === 'DELIVERY' && !platformOf(o);
 const pay = (o: Order, change = 0) =>
   run(o, async () => {
-    await orders.pay(o.id, paidWith(o));
+    await orders.pay(o.id, paidWith(o), platformOf(o));
     if (change > 0) showToast('success', `${o.orderNumber} paid${changeNote(change)}`, 8000);
   });
 // Cash settles through the calculator; other methods are marked paid straight away.
 function settle(o: Order) {
+  if (cannotSettle(o)) return;
   if (paidWith(o) === 'CASH') {
     cashFor.value = { total: o.totalAmount, title: `Take cash · ${o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(o, change) };
   } else {
@@ -373,12 +382,29 @@ onBeforeUnmount(() => {
                 {{ m.label }}
               </button>
             </div>
+            <div v-if="cart.paymentMethod === 'DELIVERY'" class="flex flex-col gap-gutter-xs" role="group" aria-label="Delivery platform">
+              <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Delivery platform</span>
+              <div class="grid grid-cols-3 gap-gutter-xs">
+                <button
+                  v-for="p in DELIVERY_PLATFORMS"
+                  :key="p.code"
+                  type="button"
+                  :aria-pressed="cart.deliveryPlatform === p.code"
+                  class="min-h-[48px] px-gutter-xs rounded-full bg-dark-surface-container border font-label text-label-md transition-colors"
+                  :class="cart.deliveryPlatform === p.code ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant hover:border-brand-yellow'"
+                  @click="cart.deliveryPlatform = p.code"
+                >
+                  {{ p.label }}
+                </button>
+              </div>
+              <p v-if="needsPlatform" class="font-body text-body-sm text-warning">Choose where this order came from.</p>
+            </div>
           </div>
 
           <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
-            :disabled="!cart.lines.length || cart.submitting"
+            :disabled="!cart.lines.length || cart.submitting || needsPlatform"
             class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
             @click="startSend"
           >
@@ -443,7 +469,7 @@ onBeforeUnmount(() => {
               </li>
             </ul>
             <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ o.paymentMethod }}</span>
+              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}</span>
               <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
             </div>
 
@@ -464,8 +490,21 @@ onBeforeUnmount(() => {
                   {{ m.label }}
                 </button>
               </div>
-              <button type="button" :disabled="busyOrder === o.id" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(o)">
-                Mark paid
+              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-3 gap-gutter-xs" role="group" aria-label="Delivery platform">
+                <button
+                  v-for="p in DELIVERY_PLATFORMS"
+                  :key="p.code"
+                  type="button"
+                  :aria-pressed="platformOf(o) === p.code"
+                  class="min-h-[44px] rounded-full bg-dark-surface border font-label text-label-sm"
+                  :class="platformOf(o) === p.code ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
+                  @click="platformFor[o.id] = p.code"
+                >
+                  {{ p.label }}
+                </button>
+              </div>
+              <button type="button" :disabled="busyOrder === o.id || cannotSettle(o)" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(o)">
+                {{ cannotSettle(o) ? 'Choose the delivery platform' : 'Mark paid' }}
               </button>
             </template>
             <button

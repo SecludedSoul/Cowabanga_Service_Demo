@@ -115,7 +115,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
             <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Payment mix</span><h2 class="font-headline text-headline-md uppercase">Sales by payment method</h2></div>
             <span class="font-label text-label-md tabular-nums text-dark-on-surface-variant">{{ formatTHBLong(k.salesToday) }} total</span>
           </div>
-          <PaymentMixChart :mix="data.paymentMix" />
+          <PaymentMixChart :mix="data.paymentMix" :delivery-breakdown="data.deliveryBreakdown" />
         </article>
 
         <article class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">

@@ -7,7 +7,11 @@ import type { PaymentMethod } from '@/lib/types';
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip);
 
-const props = defineProps<{ mix: Array<{ method: PaymentMethod; amount: number; orders: number }> }>();
+const props = defineProps<{
+  mix: Array<{ method: PaymentMethod; amount: number; orders: number }>;
+  /** Delivery sales per platform, shown as indented lines under the Delivery row. */
+  deliveryBreakdown?: Array<{ platform: string | null; label: string; amount: number; orders: number }>;
+}>();
 
 // Fixed slot per method (never reordered or repainted when a method has 0 sales).
 // Brand hues tuned for the dark card and checked with the dataviz palette validator:
@@ -79,7 +83,8 @@ const options = computed(() => ({
       <caption class="sr-only">Sales by payment method today</caption>
       <thead class="sr-only"><tr><th>Method</th><th>Orders</th><th>Amount</th><th>Share</th></tr></thead>
       <tbody>
-        <tr v-for="r in rows" :key="r.method">
+        <template v-for="r in rows" :key="r.method">
+        <tr>
           <td class="py-gutter-xs pr-gutter-md">
             <span class="inline-flex items-center gap-gutter-sm font-body text-body-md">
               <span class="w-3 h-3 rounded-full shrink-0" :style="{ background: r.color }" aria-hidden="true"></span>{{ r.label }}
@@ -88,6 +93,15 @@ const options = computed(() => ({
           <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right">{{ r.orders }} {{ r.orders === 1 ? 'order' : 'orders' }}</td>
           <td class="py-gutter-xs font-title text-title-md tabular-nums text-right">{{ formatTHBLong(r.amount) }} <span class="text-dark-on-surface-variant">({{ r.pct }}%)</span></td>
         </tr>
+        <!-- Delivery split by platform (Grab / LINE MAN / ShopeeFood) -->
+        <template v-if="r.method === 'DELIVERY' && r.orders > 0">
+          <tr v-for="d in deliveryBreakdown ?? []" :key="d.platform ?? 'none'">
+            <td class="py-gutter-xs pl-gutter-lg pr-gutter-md font-body text-body-sm text-dark-on-surface-variant">↳ {{ d.label }}</td>
+            <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right">{{ d.orders }} {{ d.orders === 1 ? 'order' : 'orders' }}</td>
+            <td class="py-gutter-xs font-body text-body-md text-dark-on-surface-variant tabular-nums text-right">{{ formatTHBLong(d.amount) }}</td>
+          </tr>
+        </template>
+        </template>
       </tbody>
     </table>
   </div>
