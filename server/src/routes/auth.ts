@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
+import { hashInviteToken } from '../lib/invite';
+import { verifyLineIdToken } from '../services/line';
 import { clearAuthCookie, setAuthCookie, signToken, verifyToken } from '../middleware/auth';
 
 export const authRouter = Router();
@@ -81,19 +83,10 @@ authRouter.get('/me', verifyToken, async (req, res) => {
 // POST /api/auth/liff  { idToken }  -> verifies the LIFF ID token with LINE, exchanges it for an app JWT
 authRouter.post('/liff', async (req, res) => {
   const { idToken } = z.object({ idToken: z.string().min(1) }).parse(req.body);
-  if (!env.lineLoginChannelId) throw new HttpError(503, 'LINE LIFF is not configured (VITE_LINE_LIFF_ID)');
+  const lineUserId = await verifyLineIdToken(idToken);
 
-  const verify = await fetch('https://api.line.me/oauth2/v2.1/verify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ id_token: idToken, client_id: env.lineLoginChannelId }),
-  });
-  if (!verify.ok) throw new HttpError(401, 'LINE ID token verification failed');
-  const claims = (await verify.json()) as { sub?: string };
-  if (!claims.sub) throw new HttpError(401, 'LINE ID token has no subject');
-
-  const user = await prisma.user.findUnique({ where: { lineUserId: claims.sub } });
-  if (!user || !user.isActive) throw new HttpError(403, 'This LINE account is not registered as staff');
+  const user = await prisma.user.findUnique({ where: { lineUserId } });
+  if (!user || !user.isActive) throw new HttpError(403, 'This LINE account is not linked to a staff account. Ask your manager for an invite link.');
 
   issueSession(res, user);
   res.json({ user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role } });
@@ -121,4 +114,86 @@ authRouter.post('/liff-mock', async (req, res) => {
   if (!user || !user.isActive) throw new HttpError(404, 'Unknown demo staff');
   issueSession(res, user);
   res.json({ user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role } });
+});
+
+// --- Linking a LINE account to a staff account (invite link made in Admin > Staff) -------------------------------------
+
+const linkBody = z.object({
+  token: z.string().min(20).max(200),
+  idToken: z.string().min(1).optional(),
+  /** LIFF_MOCK only: a made-up LINE user id, so the whole flow can be tried in a normal browser. */
+  mockLineUserId: z.string().min(3).max(100).optional(),
+});
+
+const INVALID_INVITE = 'This invite link is invalid or has expired. Ask your manager for a new one.';
+
+async function findInvitee(token: string) {
+  const user = await prisma.user.findUnique({ where: { inviteTokenHash: hashInviteToken(token) } });
+  if (!user || !user.isActive || !user.inviteExpiresAt || user.inviteExpiresAt.getTime() < Date.now()) return null;
+  return user;
+}
+
+// POST /api/auth/liff/link/check { token } -> whose invite this is, so the page can say "Link your LINE to <name>"
+authRouter.post('/liff/link/check', async (req, res) => {
+  const { token } = z.object({ token: z.string().min(20).max(200) }).parse(req.body);
+  const key = throttleKey(req.ip, 'invite');
+  assertNotThrottled(key);
+  const user = await findInvitee(token);
+  if (!user) {
+    recordFailure(key);
+    throw new HttpError(410, INVALID_INVITE);
+  }
+  res.json({ displayName: user.displayName, role: user.role, expiresAt: user.inviteExpiresAt });
+});
+
+// POST /api/auth/liff/link { token, idToken } -> links the LINE account of the ID token to the invited staff member and signs them in
+authRouter.post('/liff/link', async (req, res) => {
+  const body = linkBody.parse(req.body);
+  const key = throttleKey(req.ip, 'invite');
+  assertNotThrottled(key);
+
+  let lineUserId: string;
+  if (body.mockLineUserId) {
+    requireLiffMock();
+    lineUserId = body.mockLineUserId;
+  } else if (body.idToken) {
+    lineUserId = await verifyLineIdToken(body.idToken);
+  } else {
+    throw new HttpError(400, 'idToken is required');
+  }
+
+  const invitee = await findInvitee(body.token);
+  if (!invitee) {
+    recordFailure(key);
+    throw new HttpError(410, INVALID_INVITE);
+  }
+  const taken = await prisma.user.findUnique({ where: { lineUserId }, select: { id: true } });
+  if (taken && taken.id !== invitee.id) {
+    throw new HttpError(409, 'This LINE account is already linked to another staff member. Ask the admin to unlink it first.');
+  }
+
+  const linked = await prisma
+    .$transaction(async (tx) => {
+      // The token is cleared in the same statement that checks it, so a link can only be used once even with two taps at once.
+      const done = await tx.user.updateMany({
+        where: { id: invitee.id, inviteTokenHash: hashInviteToken(body.token), isActive: true },
+        data: { lineUserId, lineLinkedAt: new Date(), inviteTokenHash: null, inviteExpiresAt: null },
+      });
+      if (done.count !== 1) return false;
+      await tx.auditLog.create({
+        data: { actorId: invitee.id, action: 'STAFF_UPDATE', entityType: 'User', entityId: invitee.id, reason: 'LINE account linked', metadata: { displayName: invitee.displayName } },
+      });
+      return true;
+    })
+    .catch((err) => {
+      if ((err as { code?: string }).code === 'P2002') throw new HttpError(409, 'This LINE account is already linked to another staff member. Ask the admin to unlink it first.');
+      throw err;
+    });
+  if (!linked) {
+    recordFailure(key);
+    throw new HttpError(410, INVALID_INVITE);
+  }
+
+  issueSession(res, invitee);
+  res.json({ user: { id: invitee.id, username: invitee.username, displayName: invitee.displayName, role: invitee.role } });
 });

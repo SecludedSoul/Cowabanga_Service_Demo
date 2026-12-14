@@ -137,6 +137,9 @@ dashboardRouter.get('/summary', async (_req, res) => {
     } else if (a.action === 'MANUAL_STOCK_ADJUST') {
       title = `${String(meta.ingredient ?? 'Stock')} (${Number(meta.delta) > 0 ? '+' : ''}${String(meta.delta ?? '')} ${String(meta.unit ?? '')})`;
       detail = `Adjusted by ${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
+    } else if (a.action === 'STAFF_UPDATE') {
+      title = `Staff: ${String(meta.displayName ?? (meta.after as { displayName?: string } | undefined)?.displayName ?? 'account')}`;
+      detail = `${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;
     } else if (a.action === 'MENU_UPDATE' || a.action === 'RECIPE_UPDATE') {
       title = a.action === 'MENU_UPDATE' ? 'Menu updated' : 'Recipe / ingredient updated';
       detail = `${a.actor.displayName}${a.reason ? ` · ${a.reason}` : ''}`;

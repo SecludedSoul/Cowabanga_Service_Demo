@@ -23,6 +23,22 @@ export const SIZE_LABEL: Record<PizzaSize, string> = { SMALL: 'Small tray', MEDI
 /** A Half & Half is two flavours on one tray, so no Slice. */
 export const HALF_HALF_SIZES: PizzaSize[] = ['SMALL', 'MEDIUM'];
 
+/** Admin > Staff row. `editable` is false for owner/admin accounts (and for managers when the viewer is not the owner). */
+export interface StaffMember {
+  id: string;
+  username: string | null;
+  displayName: string;
+  role: UserRole;
+  isActive: boolean;
+  hasPassword: boolean;
+  hasPin: boolean;
+  lineLinked: boolean;
+  lineLinkedAt: string | null;
+  invitePendingUntil: string | null;
+  editable: boolean;
+  isSelf: boolean;
+}
+
 export interface SessionUser {
   id: string;
   username: string | null;

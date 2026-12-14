@@ -107,6 +107,7 @@ enum AuditAction {
   REJECT_RETURN
   MENU_UPDATE
   RECIPE_UPDATE
+  STAFF_UPDATE // staff account created/edited/deactivated, LINE invite created, LINE account linked/unlinked
 }
 
 // ==========================================
@@ -119,6 +120,10 @@ model User {
   passwordHash String?  @map("password_hash")
   pinHash      String?  @map("pin_hash") // สำหรับ Cashier สลับกะเร็วบน iPad
   lineUserId   String?  @unique @map("line_user_id") // สำหรับ LINE LIFF / Messaging API
+  lineLinkedAt DateTime? @map("line_linked_at") // when the LINE account was linked through an invite link
+  // One-time invite link for linking a LINE account. Only the SHA-256 of the token is stored; the link is shown once.
+  inviteTokenHash String?   @unique @map("invite_token_hash")
+  inviteExpiresAt DateTime? @map("invite_expires_at")
   displayName  String   @map("display_name")
   role         UserRole @default(STAFF)
   isActive     Boolean  @default(true) @map("is_active")

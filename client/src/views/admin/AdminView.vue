@@ -3,11 +3,13 @@ import { ref } from 'vue';
 import DesktopShell from '@/components/DesktopShell.vue';
 import IngredientsTab from './IngredientsTab.vue';
 import MenusTab from './MenusTab.vue';
+import StaffTab from './StaffTab.vue';
 import StockAdjustTab from './StockAdjustTab.vue';
 
 const tabs = [
   { key: 'menus', label: 'Menu & Recipes (BOM)' },
   { key: 'ingredients', label: 'Ingredients & Shelf-Life' },
+  { key: 'staff', label: 'Staff & LINE' },
   { key: 'stock', label: 'Emergency Stock Adjust' },
 ] as const;
 const tab = ref<(typeof tabs)[number]['key']>('menus');
@@ -24,6 +26,7 @@ const tab = ref<(typeof tabs)[number]['key']>('menus');
     </div>
     <MenusTab v-if="tab === 'menus'" />
     <IngredientsTab v-else-if="tab === 'ingredients'" />
+    <StaffTab v-else-if="tab === 'staff'" />
     <StockAdjustTab v-else />
   </DesktopShell>
 </template>

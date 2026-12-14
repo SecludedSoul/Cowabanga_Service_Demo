@@ -14,7 +14,8 @@ Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` an
 | `/liff/stock` | phone | STAFF, ADMIN, MANAGER |
 | `/dashboard` | desktop | OWNER, MANAGER |
 | `/schedule` | desktop | MANAGER, OWNER |
-| `/admin` | desktop | ADMIN, OWNER |
+| `/admin` (menus, ingredients, **Staff & LINE**, stock adjust) | desktop | ADMIN, OWNER |
+| `/liff/link?token=…` (opened from an invite link) | phone, inside LINE | anyone holding a valid invite |
 
 Access is checked twice: the router blocks screens by role, and every API route re-checks the role. **HeadShift** is not a role: it is read from the `shifts` table for the day (the staff member the manager marked as head of that shift).
 In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher between two demo staff (Beam S. = HeadShift, Top P. = Line Cook).
@@ -91,6 +92,11 @@ Supplies are skipped by expiry alerts but still raise low-stock alerts; they are
 
 **Stock adjust:** search the batch list (ingredient, batch code, kind), then pick a batch, set the counted quantity with a required reason (audited); shows the kind and "No expiry".
 
+**Staff & LINE** (tab "Staff & LINE")
+- List of every account with role, LINE status (Not linked / Invite sent until … / Linked on …), search, and "Show inactive". **Add staff** (Staff = LINE sign-in only; Cashier or Manager = username + password, optional PIN), **Edit** (name, role, active, reset password / PIN; the username cannot change once set). Nobody is deleted: untick Active to switch an account off (its open session stops at once).
+- **Invite:** makes a one-time link (valid 24 hours, shown once, copy button). The staff member opens it in LINE, sees "This invite is for <name>", taps the button, and their LINE account is linked 1:1 to that staff account and they are signed in; from then on opening any staff page in LINE signs them in by itself. **Unlink** (wrong person, lost phone) or **Cancel invite** removes it. A LINE account can belong to only one staff member, and an account that already has LINE linked cannot be invited again until it is unlinked.
+- Owner and Admin accounts are shown read-only. An Admin manages Staff and Cashier accounts; only the Owner can create or edit Managers.
+
 Every create / update / delete here writes an audit log entry.
 
 ## 7. Owner dashboard (`/dashboard`)
@@ -117,12 +123,12 @@ Every create / update / delete here writes an audit log entry.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 12 tables, 8 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 12 tables, 9 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
 
-- LINE account linking for staff (Admin Invite/Unlink + staff management), real LINE credentials and multi-duty shifts. The kitchen LINE message itself is built (see section 3) but only reaches real phones once accounts are linked and LINE is configured ( `docs/LINE-NOTIFY-PLAN.md`).
+- Real LINE credentials (Provider, LIFF app, Messaging API token: see `DEPLOY.md`) and multi-duty shifts. The kitchen LINE message (section 3) and the staff account linking (section 6) are built but only reach real phones once LINE is configured ( `docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
