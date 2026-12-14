@@ -6,6 +6,7 @@ import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import RejectReviewModal from '@/components/RejectReviewModal.vue';
 import { reasonLabel } from '@/lib/rejectReasons';
+import { useRejectAlarm } from '@/lib/orderAlerts';
 import { useScrollLockWhile } from '@/lib/scrollLock';
 import { signOutAndLeave } from '@/lib/session';
 import SearchBox from '@/components/SearchBox.vue';
@@ -185,17 +186,30 @@ async function reviewAction(o: Order, fn: () => Promise<void>, done: string) {
 const confirmRejection = (o: Order, resolution: string, note: string) =>
   reviewAction(o, () => orders.confirmReject(o.id, resolution, note), `${o.orderNumber} cancelled. Stock returned${o.paymentStatus === 'PAID' ? ` · refund ${formatTHBLong(o.totalAmount)} if not done yet` : ''}`);
 const sendBackRejection = (o: Order) => reviewAction(o, () => orders.returnToKitchen(o.id), `${o.orderNumber} sent back to the kitchen`);
-// A new rejection pops up as a message (the red bar under the header stays until every one is handled).
+// A new rejection pops up as a message and sounds an alarm; the red bar under the header stays until every one is handled.
+const rejectAlarm = useRejectAlarm();
 watch(
   () => pendingRejects.value.map((o) => o.id),
   (now, before) => {
     const fresh = pendingRejects.value.filter((o) => !(before ?? []).includes(o.id));
     if (fresh.length) {
       showToast('error', `${fresh[0].orderNumber} was rejected by the kitchen: ${fresh[0].rejectReasons.map(reasonLabel).join(', ')}`, 10000);
-      navigator.vibrate?.([200, 100, 200]);
+      rejectAlarm.sound();
     }
   },
 );
+// Until the cashier opens the review window the alarm repeats every 30 seconds, so a rejection is not missed mid-sale.
+let alarmTimer: number | undefined;
+const alarmRepeating = computed(() => pendingRejects.value.length > 0 && !reviewing.value);
+watch(
+  alarmRepeating,
+  (on) => {
+    window.clearInterval(alarmTimer);
+    if (on) alarmTimer = window.setInterval(() => rejectAlarm.sound(), 30_000);
+  },
+  { immediate: true },
+);
+let stopArm: () => void = () => undefined;
 
 const statusLabel = (o: Order) =>
   o.orderStatus === 'PREPARING' ? 'In oven' : o.orderStatus === 'COMPLETED' ? 'Handed over' : o.orderStatus === 'REJECT_PENDING' ? 'Rejected' : o.orderStatus.toLowerCase();
@@ -207,11 +221,14 @@ async function signOut() {
 }
 
 onMounted(async () => {
+  stopArm = rejectAlarm.arm();
   clockTimer = window.setInterval(() => (clock.value = bangkokClock()), 15_000);
   await Promise.all([menu.load(), orders.load()]).catch((e) => showToast('error', errorText(e), 6000));
   orders.connect();
 });
 onBeforeUnmount(() => {
+  stopArm();
+  window.clearInterval(alarmTimer);
   window.clearInterval(clockTimer);
   window.clearTimeout(toastTimer);
   orders.disconnect();
@@ -255,7 +272,7 @@ onBeforeUnmount(() => {
 
     <!-- Orders the kitchen rejected wait here for the cashier until every one is confirmed or sent back. -->
     <div v-if="pendingRejects.length" class="bg-danger text-on-danger px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md" role="alert">
-      <span class="font-label text-label-md"><span class="material-symbols-outlined align-middle mr-gutter-xs" aria-hidden="true">block</span>{{ pendingRejects.length === 1 ? `${pendingRejects[0].orderNumber} was rejected by the kitchen` : `${pendingRejects.length} orders were rejected by the kitchen` }}</span>
+      <span class="font-label text-label-md"><span class="material-symbols-outlined align-middle mr-gutter-xs" aria-hidden="true">block</span>{{ pendingRejects.length === 1 ? `${pendingRejects[0].orderNumber} was rejected by the kitchen` : `${pendingRejects.length} orders were rejected by the kitchen` }}<span v-if="rejectAlarm.locked.value" class="ml-gutter-sm font-body text-body-sm opacity-80">(tap anywhere to turn the alarm sound on)</span></span>
       <button type="button" class="min-h-[44px] px-gutter-lg rounded-full bg-on-danger text-danger font-label text-label-md" @click="openReview(pendingRejects[0])">Review</button>
     </div>
 

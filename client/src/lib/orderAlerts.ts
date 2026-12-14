@@ -74,6 +74,32 @@ function chime() {
   });
 }
 
+/**
+ * Urgent falling three-note alarm (a different sound from the new-order chime) for the POS when the kitchen rejects an
+ * order. Returns false when the browser still blocks sound (no tap on the page yet).
+ */
+function alarm(): boolean {
+  const c = audio();
+  if (!c || c.state !== 'running') return false;
+  const t0 = c.currentTime + 0.02;
+  [0, 0.9].forEach((offset) => {
+    [[784, 0], [622, 0.3], [466, 0.6]].forEach(([freq, delay]) => {
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      const t = t0 + offset + delay;
+      osc.type = 'square';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      osc.connect(gain).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  });
+  return true;
+}
+
 async function holdScreenAwake() {
   try {
     if (enabled.value && 'wakeLock' in navigator && !wakeLock) {
@@ -172,4 +198,32 @@ export function useOrderAlerts() {
   });
 
   return { enabled, status, permission, banners, enable, disable, resume, notify, dismiss };
+}
+
+/**
+ * POS alarm for orders the kitchen rejected. The cashier taps the screen all the time, so the first tap (or key)
+ * unlocks sound with no switch to turn on; until then `locked` is true and the screen can say "tap to enable sound".
+ */
+export function useRejectAlarm() {
+  const locked = computed(() => audioState.value !== 'running');
+
+  /** Call once when the POS opens. Returns the cleanup. */
+  function arm() {
+    const unlock = () => void unlockAudio();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    void unlockAudio();
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }
+
+  /** Sound the alarm and vibrate. Silent (returns false) while the browser still blocks sound. */
+  function sound(): boolean {
+    try { navigator.vibrate?.([250, 120, 250, 120, 250]); } catch { /* unsupported */ }
+    return alarm();
+  }
+
+  return { locked, arm, sound };
 }

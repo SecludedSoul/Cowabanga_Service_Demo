@@ -33,7 +33,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
 - **Counter-only orders:** if every item in the cart is switched off for the kitchen in Admin (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
 - **Active orders drawer:** live list with status, items and add-ons; mark paid (choose method), hand over, and see handed-over-but-unpaid orders until they are paid.
-- **Rejected orders:** a red bar under the header, a message and a vibration when the kitchen rejects an order; "Review" opens a window with the kitchen's reasons, the items and whether it was paid, where the cashier picks what happened with the customer and confirms the cancellation (stock returns) or sends it back to the kitchen.
+- **Rejected orders:** a red bar under the header, a message, a vibration and an **alarm sound** (falling three notes, repeated every 30 seconds until the cashier opens the review window; the first tap on the screen unlocks the sound, and it follows the device volume) when the kitchen rejects an order; "Review" opens a window with the kitchen's reasons, the items and whether it was paid, where the cashier picks what happened with the customer and confirms the cancellation (stock returns) or sends it back to the kitchen.
 - Live clock (Bangkok time), connection indicator, sign-out.
 
 ## 3. Kitchen (`/liff/orders`)
