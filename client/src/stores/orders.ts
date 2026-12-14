@@ -41,30 +41,77 @@ export const useOrdersStore = defineStore('orders', () => {
     orders.value.filter((o) => o.orderStatus === 'NEW' && !known.has(o.id)).forEach((o) => onNewOrder?.(o));
   }
 
-  /** Live updates over SSE (cookie-authenticated, same origin). EventSource auto-reconnects. */
-  function connect(handler?: (order: Order) => void) {
-    onNewOrder = handler;
-    if (source) return;
-    source = new EventSource('/api/orders/stream');
-    source.onopen = () => {
+  // --- live feed (SSE, cookie-authenticated, same origin) ---------------------------------------------------------
+  // A browser EventSource retries by itself after a dropped connection, but NOT when the answer is an HTTP error: during
+  // a server restart or deploy the proxy answers 502, and the EventSource is then closed for good. Without the reopen
+  // below an open POS or kitchen tab would silently stop receiving orders until someone refreshed the page.
+  let wanted = false;
+  let retryTimer: number | undefined;
+  let retryDelay = 2000;
+
+  function open() {
+    const es = new EventSource('/api/orders/stream');
+    source = es;
+    es.onopen = () => {
       connected.value = true;
-      // After a reconnect we may have missed events — resync once.
+      retryDelay = 2000;
+      // After a reconnect we may have missed events: resync once.
       if (hasConnectedBefore) void resync();
       hasConnectedBefore = true;
     };
-    source.onerror = () => {
+    es.onerror = () => {
       connected.value = false;
+      if (es.readyState === EventSource.CLOSED) scheduleReopen();
     };
-    source.addEventListener('order.created', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order, true));
-    source.addEventListener('order.updated', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order));
+    es.addEventListener('order.created', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order, true));
+    es.addEventListener('order.updated', (e) => upsert(JSON.parse((e as MessageEvent).data) as Order));
+  }
+
+  function scheduleReopen() {
+    source?.close();
+    source = null;
+    window.clearTimeout(retryTimer);
+    if (!wanted) return;
+    retryTimer = window.setTimeout(() => {
+      if (wanted && !source) open();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 15_000); // 2s, 4s, 8s, then every 15s until the server is back
+  }
+
+  /** Drop the current connection and open a fresh one now (it then resyncs the order list). */
+  function reopenNow() {
+    if (!wanted) return;
+    window.clearTimeout(retryTimer);
+    source?.close();
+    source = null;
+    retryDelay = 2000;
+    open();
+  }
+  // A tablet that slept or lost wifi can hold a dead connection that never reports an error: start fresh when the page is back.
+  const onVisible = () => {
+    if (!document.hidden) reopenNow();
+  };
+
+  function connect(handler?: (order: Order) => void) {
+    onNewOrder = handler;
+    if (wanted) return;
+    wanted = true;
+    open();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', reopenNow);
   }
 
   function disconnect() {
+    wanted = false;
+    window.clearTimeout(retryTimer);
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', reopenNow);
     source?.close();
     source = null;
     onNewOrder = undefined;
     connected.value = false;
     hasConnectedBefore = false;
+    retryDelay = 2000;
   }
 
   const act = async (id: string, action: 'accept' | 'ready' | 'complete') =>
