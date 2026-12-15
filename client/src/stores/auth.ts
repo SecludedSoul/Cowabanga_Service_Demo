@@ -9,6 +9,61 @@ export const MOCK_STAFF = [
   { lineUserId: 'U_DEMO_LINECOOK_002', label: 'Top P. (Line Cook)' },
 ];
 
+type LiffSdk = (typeof import('@line/liff'))['default'];
+
+// One LIFF start per page: calling init() again on the same page can fail, and the sign-in return code must be read exactly once.
+let liffStart: Promise<LiffSdk> | null = null;
+function startLiff(): Promise<LiffSdk> {
+  liffStart ??= (async () => {
+    const liff = (await import('@line/liff')).default;
+    try {
+      await liff.init({ liffId: import.meta.env.VITE_LINE_LIFF_ID ?? '' });
+    } catch (e) {
+      throw new LinkStepError('start', `LINE could not start the app (${e instanceof Error ? e.message : 'unknown error'}). Close this page and open the invite link again from your LINE chat.`);
+    }
+    return liff;
+  })();
+  liffStart.catch(() => {
+    liffStart = null; // allow a second try
+  });
+  return liffStart;
+}
+
+/** A short technical line for the person to read out to the admin (no tokens, nothing secret). */
+function liffDetails(liff: LiffSdk): string {
+  try {
+    return ` [in LINE app: ${liff.isInClient() ? 'yes' : 'no'}, signed in: ${liff.isLoggedIn() ? 'yes' : 'no'}, ${liff.getOS() ?? 'unknown OS'}, LIFF ${liff.getVersion()}]`;
+  } catch {
+    return '';
+  }
+}
+
+// Remembers (per tab) that this invite has just been sent to the LINE sign-in, so a return that is still signed out is not sent again.
+const LOGIN_TRY_KEY = 'cb_liff_link_login_try';
+const LOGIN_TRY_MS = 5 * 60_000;
+function markLoginTry(token: string) {
+  try {
+    sessionStorage.setItem(LOGIN_TRY_KEY, JSON.stringify({ at: Date.now(), t: token.slice(0, 12) }));
+  } catch {
+    /* storage blocked: the loop guard is simply off */
+  }
+}
+function recentLoginTry(token: string): boolean {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LOGIN_TRY_KEY) ?? 'null') as { at: number; t: string } | null;
+    return !!v && v.t === token.slice(0, 12) && Date.now() - v.at < LOGIN_TRY_MS;
+  } catch {
+    return false;
+  }
+}
+function clearLoginTry() {
+  try {
+    sessionStorage.removeItem(LOGIN_TRY_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** A failure while linking, with the step it happened at (shown to the person so they can tell the admin). */
 export class LinkStepError extends Error {
   constructor(
@@ -70,25 +125,28 @@ export const useAuthStore = defineStore('auth', () => {
     if (LIFF_MOCK) {
       body = { token, mockLineUserId: `U_MOCK_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}` };
     } else {
-      // Every failure below throws a LinkStepError with a plain sentence, so the page can always show what went wrong
-      // (before, a few of these paths ended silently and the button looked dead).
-      const liff = (await import('@line/liff')).default;
-      try {
-        await liff.init({ liffId: import.meta.env.VITE_LINE_LIFF_ID ?? '' });
-      } catch (e) {
-        throw new LinkStepError('start', `LINE could not start the app (${e instanceof Error ? e.message : 'unknown error'}). Close this page and open the invite link again from your LINE chat.`);
-      }
+      // Every failure below throws a LinkStepError with a plain sentence and a short technical line, so the page can always
+      // show what went wrong (before, a few of these paths ended silently and the button looked dead, then it looped).
+      const liff = await startLiff();
       if (!liff.isLoggedIn()) {
         // Inside the LINE app a LIFF page is signed in already, and liff.login() does nothing there: say so instead of staying silent.
         if (liff.isInClient()) {
-          throw new LinkStepError('sign-in', 'LINE did not sign you in. Close this page and open the invite link again from your LINE chat. If it keeps happening, tell your admin.');
+          throw new LinkStepError('sign-in', `LINE did not sign you in. Close this page and open the invite link again from your LINE chat. If it keeps happening, tell your admin.${liffDetails(liff)}`);
         }
-        liff.login({ redirectUri: window.location.href });
-        return 'redirecting'; // LINE sends the person back to this same page, where they tap the button again
+        // Already sent to the LINE sign-in a moment ago and came back still signed out: stop here instead of going round again.
+        if (recentLoginTry(token)) {
+          clearLoginTry();
+          throw new LinkStepError('sign-in', `The LINE sign-in did not finish. Open the invite link from your LINE chat (not from a browser). If it keeps happening, tell your admin.${liffDetails(liff)}`);
+        }
+        markLoginTry(token);
+        // A clean address (no leftover LINE parameters) that stays under the LIFF Endpoint URL.
+        liff.login({ redirectUri: `${window.location.origin}/liff/link?token=${encodeURIComponent(token)}` });
+        return 'redirecting';
       }
+      clearLoginTry();
       const idToken = liff.getIDToken();
       if (!idToken) {
-        throw new LinkStepError('identity', 'LINE did not share your identity (the LIFF app needs the "openid" scope). Tell your admin.');
+        throw new LinkStepError('identity', `LINE did not share your identity (the LIFF app needs the "openid" scope). Tell your admin.${liffDetails(liff)}`);
       }
       body = { token, idToken };
     }
@@ -96,5 +154,15 @@ export const useAuthStore = defineStore('auth', () => {
     return 'linked';
   }
 
-  return { user, loaded, fetchMe, login, logout, loginAsMockStaff, loginWithLiff, linkLine };
+  /**
+   * Called when the invite page opens (real LINE only). Starts LIFF early so a return from the LINE sign-in is processed at once,
+   * and reports whether this visit is the return from a sign-in the person already asked for with the button.
+   */
+  async function prepareLiff(token: string): Promise<{ returnedSignedIn: boolean }> {
+    if (LIFF_MOCK) return { returnedSignedIn: false };
+    const liff = await startLiff();
+    return { returnedSignedIn: liff.isLoggedIn() && recentLoginTry(token) };
+  }
+
+  return { user, loaded, fetchMe, login, logout, loginAsMockStaff, loginWithLiff, linkLine, prepareLiff };
 });

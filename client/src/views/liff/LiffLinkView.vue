@@ -37,6 +37,15 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
+  if (!who.value) return;
+  // Start LINE now. If the person has just come back from the LINE sign-in they asked for with the button, finish the link
+  // without making them tap again (they already confirmed it is them).
+  try {
+    const { returnedSignedIn } = await auth.prepareLiff(token.value);
+    if (returnedSignedIn) await link();
+  } catch (e) {
+    error.value = e instanceof LinkStepError ? e.message : message(e);
+  }
 });
 
 async function link() {
@@ -47,7 +56,7 @@ async function link() {
     const result = await auth.linkLine(token.value);
     if (result === 'redirecting') {
       // Keep the button locked and say what is happening: the page is about to leave for the LINE sign-in.
-      info.value = 'Opening the LINE sign-in… When you come back to this page, tap the button once more.';
+      info.value = 'Opening the LINE sign-in… You will come back to this page and the link finishes by itself.';
       return;
     }
     if (auth.user) await router.replace(homeFor(auth.user.role));
