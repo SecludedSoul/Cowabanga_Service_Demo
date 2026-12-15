@@ -7,6 +7,7 @@ import { reasonLabel } from '@/lib/rejectReasons';
 import { ApiError } from '@/lib/api';
 import { groupOrderItems } from '@/lib/orderItems';
 import { bangkokClock, elapsed } from '@/lib/format';
+import { platformLabel } from '@/lib/deliveryPlatforms';
 import type { Order } from '@/lib/types';
 import { useOrderAlerts } from '@/lib/orderAlerts';
 import { useOrdersStore } from '@/stores/orders';
@@ -150,6 +151,12 @@ onBeforeUnmount(() => {
       <div class="-mt-gutter-xs flex items-center gap-gutter-sm font-label text-label-md tabular-nums">
         <span v-if="queue.get(o.id)" class="px-gutter-sm py-[2px] rounded-full bg-brand-yellow text-on-brand-yellow">Queue {{ queue.get(o.id) }}</span>
         <span class="text-dark-on-surface-variant">In at {{ bangkokClock(new Date(o.createdAt)) }}</span>
+      </div>
+
+      <!-- Delivery: which app, and the order code from that app (so the rider's order can be matched) -->
+      <div v-if="o.paymentMethod === 'DELIVERY'" class="-mt-gutter-xs flex flex-wrap items-center gap-gutter-sm font-label text-label-md">
+        <span class="px-gutter-sm py-[2px] rounded-full border border-brand-yellow text-brand-yellow">Delivery · {{ platformLabel(o.deliveryPlatform) }}</span>
+        <span v-if="o.externalOrderRef" class="px-gutter-sm py-[2px] rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-title text-title-md tracking-wide select-all">{{ o.externalOrderRef }}</span>
       </div>
 
       <ul class="flex flex-col gap-gutter-xs border-y border-dark-outline-variant py-gutter-sm">

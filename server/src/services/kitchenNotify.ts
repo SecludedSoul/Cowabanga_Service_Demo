@@ -1,6 +1,7 @@
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { bangkokDateString, shiftDateValue } from '../lib/time';
+import { DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
 import { appLink, pushText } from './line';
 import type { OrderDto } from './orders';
 
@@ -62,11 +63,18 @@ function kitchenLines(order: OrderDto): string[] {
   return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `+${lines.length - MAX_LINES} more`] : lines;
 }
 
+/** "Delivery · Grab · GF-4821" for a Delivery order (which app and its order code), nothing otherwise. */
+function deliveryLine(order: OrderDto): string[] {
+  if (order.paymentMethod !== 'DELIVERY') return [];
+  const label = DELIVERY_PLATFORM_LABEL[order.deliveryPlatform as DeliveryPlatform] ?? order.deliveryPlatform;
+  return [['Delivery', label, order.externalOrderRef].filter(Boolean).join(' · ')];
+}
+
 /** The text of one message: a single order with its kitchen items, or several orders merged. Pure, for tests. */
 export function buildKitchenMessage(orders: OrderDto[], fallback: boolean): string {
   const head =
     orders.length === 1
-      ? [`New order ${orders[0].orderNumber}`, ...kitchenLines(orders[0])]
+      ? [`New order ${orders[0].orderNumber}`, ...deliveryLine(orders[0]), ...kitchenLines(orders[0])]
       : [
           `${orders.length} new orders: ${orders.slice(0, MAX_LINES).map((o) => o.orderNumber).join(', ')}${orders.length > MAX_LINES ? ` +${orders.length - MAX_LINES} more` : ''}`,
         ];
