@@ -156,6 +156,9 @@ onBeforeUnmount(() => {
         <li v-for="g in kitchenItems(o)" :key="g.item.id" class="font-title text-title-md">
           {{ g.item.quantity }}× {{ g.item.name }}
           <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md font-body text-body-md text-brand-yellow">+ {{ a.name }}</span>
+          <span v-if="g.item.note" class="mt-gutter-xs px-gutter-sm py-gutter-xs rounded-lg bg-warning text-on-warning font-label text-label-md flex items-start gap-gutter-xs break-words">
+            <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">edit_note</span>{{ g.item.note }}
+          </span>
         </li>
       </ul>
 

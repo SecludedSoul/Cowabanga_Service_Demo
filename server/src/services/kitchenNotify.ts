@@ -58,7 +58,7 @@ function kitchenLines(order: OrderDto): string[] {
   for (const i of order.items) if (i.parentItemId) addOns.set(i.parentItemId, [...(addOns.get(i.parentItemId) ?? []), i.name]);
   const lines = order.items
     .filter((i) => !i.parentItemId && i.needsKitchen)
-    .map((i) => `${i.quantity}× ${i.name}${addOns.get(i.id)?.length ? ` + ${addOns.get(i.id)!.join(' + ')}` : ''}`);
+    .map((i) => `${i.quantity}× ${i.name}${addOns.get(i.id)?.length ? ` + ${addOns.get(i.id)!.join(' + ')}` : ''}${i.note ? ` [${i.note}]` : ''}`);
   return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `+${lines.length - MAX_LINES} more`] : lines;
 }
 

@@ -30,6 +30,10 @@ const idParam = z.object({ id: z.string().uuid() });
 const paymentMethod = z.enum(['CASH', 'PROMPTPAY', 'CARD', 'DELIVERY']);
 // Sub-data of DELIVERY. Whether it is required is checked in the service (platformForPayment), which gives the clear 400 message.
 const deliveryPlatform = z.enum(DELIVERY_PLATFORMS).nullish();
+// The price typed from the delivery app and its order code. Required / format checks live in the service (clear 400 messages).
+const deliveryTotal = z.number().finite().max(1_000_000).nullish();
+const externalOrderRef = z.string().max(60).nullish();
+const lineNote = z.string().max(400).nullish();
 
 // GET /api/orders/stream — live updates for POS, kitchen and dashboard (SSE, cookie-auth).
 ordersRouter.get('/stream', requireRole([...ANY_ORDER_VIEWER]), (req, res) => {
@@ -55,12 +59,16 @@ const createSchema = z.object({
         halves: z.tuple([z.string().uuid(), z.string().uuid()]).optional(),
         // Add-ons ticked for this pizza (ADD_ON menu items). Prices and stock come from the database.
         addOns: z.array(z.string().uuid()).max(10).optional(),
+        // Remark for the kitchen ("less cheese"). Any item, any payment method.
+        note: lineNote,
       }),
     )
     .min(1)
     .max(50),
   paymentMethod,
   deliveryPlatform,
+  deliveryTotal,
+  externalOrderRef,
   payNow: z.boolean(),
 });
 
@@ -85,8 +93,10 @@ ordersRouter.post('/:id/ready', requireRole([...KITCHEN]), async (req, res) => {
 // POST /api/orders/:id/pay  { paymentMethod } — settle a Pay Later order
 ordersRouter.post('/:id/pay', requireRole([...COUNTER]), async (req, res) => {
   const { id } = idParam.parse(req.params);
-  const { paymentMethod: method, deliveryPlatform: platform } = z.object({ paymentMethod, deliveryPlatform }).parse(req.body);
-  res.json({ order: await markPaid(id, method, platform) });
+  const { paymentMethod: method, deliveryPlatform: platform, deliveryTotal: total, externalOrderRef: ref } = z
+    .object({ paymentMethod, deliveryPlatform, deliveryTotal, externalOrderRef })
+    .parse(req.body);
+  res.json({ order: await markPaid(id, method, platform, { deliveryTotal: total, externalOrderRef: ref }) });
 });
 
 // POST /api/orders/:id/complete  READY -> COMPLETED (paid or unpaid)

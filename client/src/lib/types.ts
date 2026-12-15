@@ -68,6 +68,8 @@ export interface OrderItem {
   /** false = not made in the kitchen, so the kitchen screen leaves it out. */
   needsKitchen: boolean;
   name: string;
+  /** The cashier's remark for this line ("less cheese"), shown on the kitchen ticket. */
+  note: string | null;
   size: PizzaSize | null;
   unitPrice: number;
   quantity: number;
@@ -94,6 +96,9 @@ export interface Order {
   paymentMethod: PaymentMethod;
   /** GRAB / LINEMAN / SHOPEEFOOD when paymentMethod is DELIVERY (null for other methods and older Delivery orders). */
   deliveryPlatform: string | null;
+  /** The order code from the delivery app (Delivery orders, optional). */
+  externalOrderRef: string | null;
+  /** Menu price. For a Delivery order totalAmount is the price typed from the app instead. */
   subtotal: number;
   totalAmount: number;
   cashierName: string;
