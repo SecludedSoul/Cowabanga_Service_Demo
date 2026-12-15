@@ -33,13 +33,34 @@ function startLiff(): Promise<LiffSdk> {
   return liffStart;
 }
 
+/** NAMES (never values) of what LINE's SDK keeps in this browser, e.g. "loginTmp accessToken": was the sign-in started, did it finish. */
+function liffStoreNames(): string {
+  const names = new Set<string>();
+  try {
+    for (const store of [localStorage, sessionStorage]) {
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i) ?? '';
+        if (k.startsWith('LIFF_STORE:')) names.add(k.split(':').pop() ?? '');
+      }
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return [...names].sort().join(' ') || 'none';
+}
+
+// What the page looked like the moment it was first opened, before LINE's SDK could change the address or storage: it tells
+// whether LINE sent a sign-in `code` back and whether the sign-in verifier was still stored. Names only.
+const ARRIVED_PARAMS = typeof window === 'undefined' ? 'n/a' : [...new Set([...new URLSearchParams(window.location.search).keys()])].join(' ') || 'none';
+const ARRIVED_STORE = typeof window === 'undefined' ? 'n/a' : liffStoreNames();
+
 /** A short technical line for the person to read out to the admin (no tokens, nothing secret). */
 function liffDetails(liff: LiffSdk): string {
   try {
     const earlier = lastStartError ? `, earlier LINE error: ${lastStartError}` : '';
     // Only the NAMES of the address parameters (never their values): did LINE send a sign-in code back, or an error?
     const names = [...new Set([...new URLSearchParams(window.location.search).keys()])].join(' ') || 'none';
-    return ` [in LINE app: ${liff.isInClient() ? 'yes' : 'no'}, signed in: ${liff.isLoggedIn() ? 'yes' : 'no'}, ${liff.getOS() ?? 'unknown OS'}, LIFF ${liff.getVersion()}, address has: ${names}${earlier}]`;
+    return ` [in LINE app: ${liff.isInClient() ? 'yes' : 'no'}, signed in: ${liff.isLoggedIn() ? 'yes' : 'no'}, ${liff.getOS() ?? 'unknown OS'}, LIFF ${liff.getVersion()}, address now: ${names}, address when opened: ${ARRIVED_PARAMS}, LINE data when opened: ${ARRIVED_STORE}, now: ${liffStoreNames()}${earlier}]`;
   } catch {
     return '';
   }
