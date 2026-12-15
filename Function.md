@@ -100,7 +100,7 @@ Two separate pages, both for ADMIN and OWNER only (other roles are sent to their
 
 **Staff & LINE** (tab "Staff & LINE")
 - List of every account with role, LINE status (Not linked / Invite sent until … / Linked on …), search, and "Show inactive". **Add staff** (Staff = LINE sign-in only; Cashier or Manager = username + password, optional PIN), **Edit** (name, role, active, reset password / PIN; the username cannot change once set). Nobody is deleted: untick Active to switch an account off (its open session stops at once).
-- **Invite:** makes a one-time link (valid 24 hours, shown once, copy button). The staff member opens it in LINE, sees "This invite is for <name>", taps the button, and their LINE account is linked 1:1 to that staff account and they are signed in; from then on opening any staff page in LINE signs them in by itself. **Unlink** (wrong person, lost phone) or **Cancel invite** removes it. A LINE account can belong to only one staff member, and an account that already has LINE linked cannot be invited again until it is unlinked.
+- **Invite:** makes a one-time link (valid 24 hours, shown once, copy button). The staff member opens it in LINE, sees "This invite is for <name>", taps the button, and their LINE account is linked 1:1 to that staff account and they are signed in; from then on opening any staff page in LINE (for example `https://liff.line.me/<LIFF id>/liff/orders`) signs them in by itself, no new invite needed (the session lasts about 12 hours, then the same link signs in again). If the invite page cannot sign in it shows a plain message with a short technical line to read out to the admin. **Unlink** (wrong person, lost phone) or **Cancel invite** removes it. A LINE account can belong to only one staff member, and an account that already has LINE linked cannot be invited again until it is unlinked.
 - Owner and Admin accounts are shown read-only. An Admin manages Staff and Cashier accounts; only the Owner can create or edit Managers.
 
 Every create / update / delete here writes an audit log entry.
@@ -139,7 +139,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 10. Not built yet (planned)
 
-- Real LINE credentials for staff sign-in (a LINE Login channel + LIFF app: see `DEPLOY.md`; the staff account linking in section 6 needs them) and multi-duty shifts. The kitchen LINE message (section 3) is **paused** (`LINE_KITCHEN_PUSH`, free plan limit); it comes back with the LINE Official Account project (`docs/LINE-NOTIFY-PLAN.md`).
+- Multi-duty shifts. (Staff sign-in through a LINE Login channel + LIFF app is live since 2026-12-15, see `DEPLOY.md`; account linking by invite link works.) The kitchen LINE message (section 3) is **paused** (`LINE_KITCHEN_PUSH`, free plan limit); it comes back with the LINE Official Account project (`docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
 - Web Push for alerts with the app closed (outside LINE).
