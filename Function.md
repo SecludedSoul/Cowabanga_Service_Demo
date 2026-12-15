@@ -119,6 +119,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 9. Platform
 
+- **Page switching from the POS:** managers and owners see a slim icon rail on the left of the POS (Dashboard, Schedule, Menu/Stock, Admin as their role allows, and POS) so they can go to another page without the Back button; cashiers see no rail.
 - **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Menu & Stock / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
