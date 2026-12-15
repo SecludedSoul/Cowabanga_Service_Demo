@@ -64,6 +64,21 @@ function clearLoginTry() {
   }
 }
 
+/**
+ * True on a phone or tablet whose browser is NOT the LINE app. A LIFF page opened there (for example when LINE is set to open
+ * links in Chrome) has to sign in through LINE's web login, which on Android hops between apps, opens extra tabs and reloads the
+ * page; that is what made the invite page reload again and again. The invite page does not try it: it asks to open the link in LINE.
+ */
+export function isMobileOutsideLine(ua = navigator.userAgent): boolean {
+  return /android|iphone|ipad|ipod/i.test(ua) && !/\bLine\//i.test(ua);
+}
+
+/** line://app/<LIFF id>/<path>: asks the phone to open this page inside the LINE app (LIFF URL scheme). Empty when no LIFF id is set. */
+export function lineAppUrl(path: string): string {
+  const id = import.meta.env.VITE_LINE_LIFF_ID ?? '';
+  return id ? `line://app/${id}${path}` : '';
+}
+
 /** A failure while linking, with the step it happened at (shown to the person so they can tell the admin). */
 export class LinkStepError extends Error {
   constructor(

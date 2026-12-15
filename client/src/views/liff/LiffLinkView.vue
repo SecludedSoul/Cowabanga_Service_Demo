@@ -3,8 +3,9 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import { api, ApiError } from '@/lib/api';
+import { describePage, forgetLoads, LOOP_AT, registerLoad } from '@/lib/linkLoop';
 import { homeFor } from '@/router';
-import { LIFF_MOCK, LinkStepError, useAuthStore } from '@/stores/auth';
+import { isMobileOutsideLine, LIFF_MOCK, lineAppUrl, LinkStepError, useAuthStore } from '@/stores/auth';
 
 /**
  * Opened from the invite link an admin sends to a staff member (Admin > Staff & LINE > Invite).
@@ -21,10 +22,23 @@ const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
 const info = ref('');
+// A phone browser that is not the LINE app: the link must be opened inside LINE (see isMobileOutsideLine)
+const outsideLine = ref(false);
+const openInLine = computed(() => lineAppUrl(`/liff/link?token=${encodeURIComponent(token.value)}`));
+// true when this page has loaded again and again within a minute: LINE is then not started (see lib/linkLoop.ts)
+const halted = ref(false); // (the error text carries the details; no button is shown in this state)
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 
 onMounted(async () => {
+  const loads = registerLoad();
+  if (!LIFF_MOCK && loads >= LOOP_AT) {
+    halted.value = true;
+    loading.value = false;
+    forgetLoads(); // so that the next try, after reading this, starts fresh
+    error.value = `This page kept reloading by itself, so it was stopped. Close it and open the invite link from your LINE chat. If it happens again, tell your admin and show them this line: ${describePage(loads)}`;
+    return;
+  }
   if (!token.value) {
     error.value = 'This page needs the invite link your manager sent you.';
     loading.value = false;
@@ -38,6 +52,11 @@ onMounted(async () => {
     loading.value = false;
   }
   if (!who.value) return;
+  if (!LIFF_MOCK && isMobileOutsideLine()) {
+    // Do not start LINE sign-in here: it is what made the page reload again and again on Android.
+    outsideLine.value = true;
+    return;
+  }
   // Start LINE now. If the person has just come back from the LINE sign-in they asked for with the button, finish the link
   // without making them tap again (they already confirmed it is them).
   try {
@@ -88,16 +107,21 @@ async function link() {
           <p class="font-body text-body-sm text-dark-on-surface-variant">Tap the button to link this LINE account to your Cowabunga staff account. You will get new-order alerts here and be signed in automatically next time.</p>
         </div>
         <p v-if="LIFF_MOCK" class="font-body text-body-sm text-warning text-center">Demo mode: no real LINE account is used.</p>
+        <div v-if="outsideLine" class="flex flex-col gap-gutter-sm text-center">
+          <p role="alert" class="text-warning font-label text-label-md">This page is open in a browser, not in the LINE app. Open the invite link inside LINE to link your account.</p>
+          <a v-if="openInLine" :href="openInLine" class="min-h-[52px] inline-flex items-center justify-center rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md uppercase">Open in the LINE app</a>
+          <p class="font-body text-body-sm text-dark-on-surface-variant">If it does not open, go back to your LINE chat and tap the invite link there. If your phone keeps opening links in a browser, change LINE's setting for opening links to LINE's own browser.</p>
+        </div>
         <p v-if="error" role="alert" class="text-danger font-label text-label-md text-center break-words">{{ error }}</p>
         <p v-if="info" role="status" class="text-brand-yellow font-label text-label-md text-center">{{ info }}</p>
-        <button type="button" :disabled="busy" class="min-h-[52px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md uppercase disabled:opacity-60" @click="link">
+        <button v-if="!outsideLine" type="button" :disabled="busy" class="min-h-[52px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md uppercase disabled:opacity-60" @click="link">
           {{ busy ? 'Linking…' : `Yes, this is me: link my LINE` }}
         </button>
         <p class="font-body text-body-sm text-dark-on-surface-variant text-center">Not {{ who.displayName }}? Close this page and tell your manager.</p>
       </template>
 
       <template v-else>
-        <p role="alert" class="text-danger font-label text-label-md text-center">{{ error }}</p>
+        <p role="alert" class="text-danger font-label text-label-md text-center break-words">{{ error }}</p>
         <p class="font-body text-body-sm text-dark-on-surface-variant text-center">Ask your manager or admin to send you a new invite link.</p>
       </template>
     </section>
