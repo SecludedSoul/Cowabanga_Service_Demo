@@ -105,6 +105,8 @@ Every create / update / delete here writes an audit log entry.
 ## 7. Owner dashboard (`/dashboard`)
 
 - Today's sales, number of paid orders, and a comparison with the same day last week (sales counted by paid time on the Bangkok day, VOID excluded).
+- **Look back at earlier days:** a day picker (previous / next arrows, a date box and a Today button) shows the numbers of any past day: sales, orders, payment mix with the delivery platforms, top pizzas, staff on shift and the log of that day. A past day is read-only: stock alerts and the Void list show only for today.
+- **Export CSV:** "Export Daily CSV" for the chosen day, and "Export a date range" (from / to date, up to 366 days, with a Date column). One row per order with every status; open in Excel or Google Sheets.
 - **Payment mix** chart with a table (Cash / PromptPay / Card / Delivery); under Delivery the table lists each platform (Grab / LINE MAN / ShopeeFood) with its orders and amount, plus "Not recorded" for older Delivery orders.
 - **Top pizzas** (Half & Half credits half a pizza and half the revenue to each flavour; slices count by their portion factor).
 - **Stock alerts:** low stock and expiring batches, with the item kind.

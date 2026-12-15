@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { toCsv } from '../lib/csv';
 import { prisma } from '../lib/prisma';
-import { bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDateValue } from '../lib/time';
+import { HttpError } from '../lib/http';
+import { addDays, bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDateValue } from '../lib/time';
 import { tracksExpiry } from '../lib/stockTypes';
 import { DELIVERY_PLATFORMS, DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
 import { requireRole, verifyToken } from '../middleware/auth';
@@ -25,12 +26,28 @@ async function salesBetween(start: Date, end: Date) {
   return { total: agg._sum.totalAmount?.toNumber() ?? 0, count: agg._count };
 }
 
-// GET /api/dashboard/summary
-dashboardRouter.get('/summary', async (_req, res) => {
+/** 'YYYY-MM-DD' that is a real calendar day (rejects 2026-02-31). */
+const dayString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s, 'Not a real date');
+
+/** A day that is not in the future (Bangkok). */
+function pastOrToday(s: string): string {
+  if (s > bangkokDateString()) throw new HttpError(400, 'That date is in the future');
+  return s;
+}
+
+// GET /api/dashboard/summary[?date=YYYY-MM-DD]  (no date = today, live; a past date = that Bangkok day, read-only history)
+dashboardRouter.get('/summary', async (req, res) => {
   const now = new Date();
-  const { start, end } = bangkokDayRange(now);
-  const lastWeek = bangkokDayRange(new Date(now.getTime() - 7 * DAY_MS));
-  const todayDate = shiftDateValue(bangkokDateString(now));
+  const { date: asked } = z.object({ date: dayString.optional() }).parse(req.query);
+  const viewDate = asked ? pastOrToday(asked) : bangkokDateString(now);
+  const isToday = viewDate === bangkokDateString(now);
+  const viewInstant = isToday ? now : new Date(`${viewDate}T12:00:00+07:00`);
+  const { start, end } = bangkokDayRange(viewInstant);
+  const lastWeek = bangkokDayRange(new Date(viewInstant.getTime() - 7 * DAY_MS));
+  const todayDate = shiftDateValue(viewDate);
 
   const [sales, lastWeekSales, ordersToday, mix, deliveryMix, topRows, ingredients, shifts, audit] = await Promise.all([
     salesBetween(start, end),
@@ -58,7 +75,13 @@ dashboardRouter.get('/summary', async (_req, res) => {
       include: { batches: { where: { status: 'ACTIVE', remainingQuantity: { gt: 0 } }, orderBy: { expiresAt: 'asc' } } },
     }),
     prisma.shift.findMany({ where: { shiftDate: todayDate }, include: { attendanceLog: true } }),
-    prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 12, include: { actor: { select: { displayName: true } } } }),
+    // today: the latest entries; a past day: what was logged on that day
+    prisma.auditLog.findMany({
+      where: isToday ? undefined : { createdAt: { gte: start, lt: end } },
+      orderBy: { createdAt: 'desc' },
+      take: isToday ? 12 : 60,
+      include: { actor: { select: { displayName: true } } },
+    }),
   ]);
 
   // --- top pizzas: per flavour. A Half & Half line counts half a pizza (and half its revenue) to each of its two flavours.
@@ -118,6 +141,8 @@ dashboardRouter.get('/summary', async (_req, res) => {
       alerts.push({ ingredient: ing.name, type: ing.type, unit: ing.unit, onHand, threshold, kind: 'LOW_STOCK', daysLeft });
     }
   }
+  // Stock levels and expiry are the situation right now, so they say nothing about a past day: shown for today only.
+  if (!isToday) alerts.length = 0;
   alerts.sort((a, b) => (a.kind === b.kind ? a.ingredient.localeCompare(b.ingredient) : a.kind === 'EXPIRING' ? -1 : 1));
 
   // --- staff on shift
@@ -167,13 +192,15 @@ dashboardRouter.get('/summary', async (_req, res) => {
   const lastWeekday = WEEKDAY.format(lastWeek.start);
   res.json({
     generatedAt: now,
+    viewDate,
+    isToday,
     kpis: {
       salesToday: sales.total,
       paidOrders: sales.count,
       totalOrders: ordersToday,
       avgTicket: sales.count ? Math.round(sales.total / sales.count) : 0,
       vsLastWeekPct: lastWeekSales.total > 0 ? Math.round(((sales.total - lastWeekSales.total) / lastWeekSales.total) * 1000) / 10 : null,
-      vsLastWeekLabel: `vs last ${lastWeekday}`,
+      vsLastWeekLabel: isToday ? `vs last ${lastWeekday}` : `vs the ${lastWeekday} before`,
       alertCount: alerts.length,
       expiringCount: alerts.filter((a) => a.kind === 'EXPIRING').length,
       lowStockCount: alerts.filter((a) => a.kind === 'LOW_STOCK').length,
@@ -187,16 +214,16 @@ dashboardRouter.get('/summary', async (_req, res) => {
   });
 });
 
-// GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day
-dashboardRouter.get('/daily.csv', async (req, res) => {
-  const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(bangkokDateString()) }).parse(req.query);
-  const { start, end } = bangkokDayRange(new Date(`${date}T12:00:00+07:00`));
+/** Orders created in [start, end), as CSV rows (one per order). */
+async function orderRows(start: Date, end: Date, withDate: boolean) {
   const orders = await prisma.order.findMany({
     where: { createdAt: { gte: start, lt: end } },
     include: { items: true, cashier: { select: { displayName: true } } },
     orderBy: { createdAt: 'asc' },
   });
-  const rows = orders.map((o) => [
+  const dayOf = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' });
+  return orders.map((o) => [
+    ...(withDate ? [dayOf.format(o.createdAt)] : []),
     o.orderNumber,
     hhmm.format(o.createdAt),
     o.cashier.displayName,
@@ -208,7 +235,34 @@ dashboardRouter.get('/daily.csv', async (req, res) => {
     o.voidReason ?? '',
     o.deliveryPlatform ? DELIVERY_PLATFORM_LABEL[o.deliveryPlatform as DeliveryPlatform] ?? o.deliveryPlatform : '',
   ]);
+}
+const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform'];
+
+// GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day (no date = today)
+dashboardRouter.get('/daily.csv', async (req, res) => {
+  const { date: asked } = z.object({ date: dayString.optional() }).parse(req.query);
+  const date = asked ? pastOrToday(asked) : bangkokDateString(); // evaluated per request, not once at server start
+  const { start, end } = bangkokDayRange(new Date(`${date}T12:00:00+07:00`));
+  const rows = await orderRows(start, end, false);
   res
     .set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="daily_${date}.csv"` })
-    .send(toCsv(['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform'], rows));
+    .send(toCsv(CSV_HEAD, rows));
+});
+
+const MAX_RANGE_DAYS = 366;
+// GET /api/dashboard/range.csv?from=YYYY-MM-DD&to=YYYY-MM-DD — every order of the days from..to inclusive (Bangkok), with a Date column
+dashboardRouter.get('/range.csv', async (req, res) => {
+  const q = z.object({ from: dayString, to: dayString }).parse(req.query);
+  const from = pastOrToday(q.from);
+  const to = pastOrToday(q.to);
+  if (from > to) throw new HttpError(400, 'The start date is after the end date');
+  let days = 1;
+  for (let d = from; d < to && days <= MAX_RANGE_DAYS; d = addDays(d, 1)) days++;
+  if (days > MAX_RANGE_DAYS) throw new HttpError(400, `Choose at most ${MAX_RANGE_DAYS} days at a time`);
+  const start = bangkokDayRange(new Date(`${from}T12:00:00+07:00`)).start;
+  const end = bangkokDayRange(new Date(`${to}T12:00:00+07:00`)).end;
+  const rows = await orderRows(start, end, true);
+  res
+    .set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="orders_${from}_to_${to}.csv"` })
+    .send(toCsv(['Date', ...CSV_HEAD], rows));
 });
