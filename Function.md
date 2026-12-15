@@ -120,6 +120,7 @@ Every create / update / delete here writes an audit log entry.
 
 - **`/schedule` (manager):** weekly shift grid, duty tags, assign the HeadShift, add / edit / delete shifts, clock-in verification status, **payroll CSV** export.
 - **The counter (POS) login is not on the schedule:** the shared Cashier account used on the iPad is a system login, not a person. It does not appear in the weekly grid, cannot be given a shift (the API answers "A counter (POS) account is not a person…"), and is left out of the payroll CSV and the Dashboard's "staff on shift" numbers. A real person who works the counter is a **Staff** account (signs in with LINE) rostered with the duty **Cashier**.
+- **Who is signed in:** every staff page (`/liff/orders`, `/liff/clock-in`, `/liff/stock`) shows the person's name and role in a strip under the header, so a staff member who opens the app from LINE can see which account it is.
 - **`/liff/clock-in` (staff):** today's shift card, Clock In / Clock Out. A late clock-in is flagged (10 minutes grace). Unless the staff member is the HeadShift, the clock-in waits as PENDING for approval.
 - **HeadShift approvals:** the HeadShift sees pending clock-ins and Confirms or Rejects them (checked against the `shifts` table). A Flex message to the HeadShift is sent through LINE when a token is configured; otherwise it is logged to the console.
 

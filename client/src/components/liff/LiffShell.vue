@@ -32,6 +32,7 @@ const visibleTabs = computed(() =>
 );
 
 const signOut = () => signOutAndLeave(router);
+const ROLE_LABEL: Record<string, string> = { STAFF: 'Staff', MANAGER: 'Manager', OWNER: 'Owner', ADMIN: 'Admin', CASHIER: 'Counter' };
 
 const switching = ref(false);
 async function switchTo(lineUserId: string) {
@@ -63,6 +64,13 @@ const currentLineStaff = computed(() => MOCK_STAFF.find((s) => s.label === auth.
         </button>
       </div>
     </header>
+
+    <!-- Who is signed in (a staff member who opens the app from LINE otherwise never sees which account it is) -->
+    <div v-if="auth.user" class="px-gutter-md py-gutter-xs bg-dark-surface-container-low border-b border-dark-outline-variant flex items-center gap-gutter-sm min-w-0" data-testid="who-am-i">
+      <span class="material-symbols-outlined text-brand-yellow shrink-0" aria-hidden="true">person</span>
+      <span class="font-title text-title-md truncate">{{ auth.user.displayName }}</span>
+      <span class="shrink-0 px-gutter-sm py-[2px] rounded-full border border-dark-outline-variant font-label text-label-sm text-dark-on-surface-variant uppercase">{{ ROLE_LABEL[auth.user.role] ?? auth.user.role }}</span>
+    </div>
 
     <!-- Dev-only staff switcher (VITE_LIFF_MOCK=true) -->
     <div v-if="LIFF_MOCK" class="px-gutter-md py-gutter-xs bg-dark-surface-container-low border-b border-dashed border-dark-gold-border flex items-center gap-gutter-xs overflow-x-auto">
