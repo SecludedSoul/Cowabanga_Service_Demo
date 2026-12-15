@@ -43,6 +43,10 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
 5. LINE: set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.
 
+## After each deploy
+
+Screens that stayed open (a tablet on the POS or the kitchen page) keep running the old version. Each build writes `dist/version.json`; open pages check it every minute and show a yellow **"A new version is ready. Update now"** banner. Tap it (when no order is half made) to load the new version. `index.html` and `version.json` are never cached; the hashed files under `/assets` are cached for an hour, which is safe because their names change with every build.
+
 ## Local production smoke test
 
 ```bash
