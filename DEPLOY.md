@@ -32,6 +32,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `VITE_LINE_LIFF_ID` | Your LIFF ID (also used by the server to derive the LINE Login channel id) |
 | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, LINE messages (kitchen new-order text, clock-in approval) are printed to the server log, not sent. |
 | `REJECT_REQUIRES_CLOCK_IN` | Optional, default off. Set `true` to let only kitchen staff who are clocked in today reject an order (managers and owners are exempt). Off for now because shifts are not used yet. Turning it on needs no code change, only a restart. |
+| `LINE_KITCHEN_PUSH` | Optional, default **off (paused)**. `true` sends the LINE text to the kitchen for every new order. Paused on 2026-12-15 because the free LINE plan allows only 300 messages a month; it will be reworked with the LINE Official Account project. Turning it on needs no code change, only a restart. Staff sign-in and account linking through LIFF do not depend on it. |
 | `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
 
 ## Before the first real use
@@ -41,7 +42,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 2. Seed users have the password `cowabunga123` (PIN `1234`). Change them, or do not run the seed against production. Real staff are added in **Admin > Staff & LINE** (create the account, tap **Invite**, send the one-time link; the person opens it in LINE and taps the button to link their LINE). Deactivate the demo staff there once real ones exist.
 3. The seed is only needed for demo data: `cd server && npx prisma db seed` (idempotent, never overwrites existing rows). It is not run on Railway. To copy a catalogue (menus, sizes, add-ons, ingredient kinds) from another database use `server/prisma/catalog-sync.ts` (`sync` is additive, `replace` is a one-off overwrite; both dry-run by default), see `Claude.md`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/admin` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
-5. LINE: set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.
+5. LINE (staff screens): you only need a **LINE Login channel with a LIFF app** for staff sign-in and linking; the Messaging API / Official Account is NOT needed while the kitchen message is paused (it is only used for the HeadShift clock-in approval message, optional). Set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.
 
 ## After each deploy
 

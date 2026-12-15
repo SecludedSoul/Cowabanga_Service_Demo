@@ -5,6 +5,9 @@ import { appLink, pushText } from './line';
 import type { OrderDto } from './orders';
 
 /**
+ * *** PAUSED since 2026-12-15 (switch LINE_KITCHEN_PUSH, default off). Kept whole on purpose: it will be reworked with the
+ * LINE Official Account customer-ordering / marketing project. ***
+ *
  * LINE message to the kitchen when an order that needs the kitchen comes in. It exists because a web page cannot
  * alert anyone whose phone is in a pocket: the message only has to pull a cook into /liff/orders, so it is short plain text.
  *
@@ -104,6 +107,8 @@ function openWindow() {
 
 /** Call for every new order. Does nothing for an order with nothing to cook. Never throws, never waits for LINE. */
 export function notifyKitchenOfOrder(order: OrderDto): void {
+  // PAUSED (LINE_KITCHEN_PUSH, default off): see env.ts. The kitchen still gets every order on /liff/orders (chime + banner).
+  if (!env.lineKitchenPush) return;
   if (!order.needsKitchen) return;
   if (windowTimer) {
     queue.push(order);
