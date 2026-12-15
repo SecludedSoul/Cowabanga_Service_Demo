@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type LocationQueryValue } from 'vue-router';
 import { LIFF_MOCK, MOCK_STAFF, useAuthStore } from '@/stores/auth';
 import type { UserRole } from '@/lib/types';
 
@@ -59,7 +59,19 @@ router.beforeEach(async (to) => {
   // A LIFF link such as https://liff.line.me/<id>/liff/orders opens the LIFF app's Endpoint URL (the site root) with the wanted
   // page in the `liff.state` query. Go straight to that page (only in-app paths: never an address on another site).
   const wanted = to.query['liff.state'];
-  if (typeof wanted === 'string' && wanted.startsWith('/') && !wanted.startsWith('//') && !wanted.includes('\\')) return wanted;
+  if (typeof wanted === 'string' && wanted.startsWith('/') && !wanted.startsWith('//') && !wanted.includes('\\')) {
+    // Everything else LINE put on the address MUST go with us: after a LINE sign-in it carries the sign-in `code`, `state`,
+    // `liffClientId` and `liffRedirectUri` (and inside the LINE app the address `#hash` holds the access and context tokens).
+    // LINE's SDK reads them when it starts; dropping them (as this redirect used to) leaves the person signed out, which is what
+    // made the invite page go round in circles. Only `liff.state` is removed: the SDK would otherwise navigate by itself again.
+    const target = new URL(wanted, 'http://liff.invalid');
+    const query: Record<string, LocationQueryValue | LocationQueryValue[]> = {};
+    for (const [k, v] of Object.entries(to.query)) if (k !== 'liff.state') query[k] = v;
+    target.searchParams.forEach((v, k) => {
+      query[k] = v; // the wanted page's own parameters (for example the invite token) win
+    });
+    return { path: target.pathname, query, hash: to.hash || target.hash, replace: true };
+  }
 
   const auth = useAuthStore();
   if (!auth.loaded) await auth.fetchMe();
