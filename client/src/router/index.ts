@@ -53,6 +53,11 @@ export const router = createRouter({
 
 // Layer 1 of two-layer RBAC (the API enforces the same rules independently).
 router.beforeEach(async (to) => {
+  // A LIFF link such as https://liff.line.me/<id>/liff/orders opens the LIFF app's Endpoint URL (the site root) with the wanted
+  // page in the `liff.state` query. Go straight to that page (only in-app paths: never an address on another site).
+  const wanted = to.query['liff.state'];
+  if (typeof wanted === 'string' && wanted.startsWith('/') && !wanted.startsWith('//') && !wanted.includes('\\')) return wanted;
+
   const auth = useAuthStore();
   if (!auth.loaded) await auth.fetchMe();
 
