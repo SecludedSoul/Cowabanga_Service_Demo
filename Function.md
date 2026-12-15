@@ -14,7 +14,8 @@ Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` an
 | `/liff/stock` | phone | STAFF, ADMIN, MANAGER |
 | `/dashboard` | desktop | OWNER, MANAGER |
 | `/schedule` | desktop | MANAGER, OWNER |
-| `/admin` (menus, ingredients, **Staff & LINE**, stock adjust) | desktop | ADMIN, OWNER |
+| `/admin` (Admin back office: **Staff & LINE**) | desktop | ADMIN, OWNER |
+| `/menu-stock` (Menu & Stock: menus and recipes, ingredients, stock adjust) | desktop | ADMIN, OWNER |
 | `/liff/link?token=…` (opened from an invite link) | phone, inside LINE | anyone holding a valid invite |
 
 Access is checked twice: the router blocks screens by role, and every API route re-checks the role. **HeadShift** is not a role: it is read from the `shifts` table for the day (the staff member the manager marked as head of that shift).
@@ -32,7 +33,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Pay Now or Pay Later**, with payment category **Cash / PromptPay / Card / Delivery** (Delivery is only a label for delivery-platform orders taken at the counter; there is no delivery integration). Choosing **Delivery** shows **Grab / LINE MAN / ShopeeFood** and one must be picked before the order can be sent (or an unpaid order marked paid as Delivery); the ticket then reads "Delivery · Grab". More platforms can be added later with one line each in the code.
 - **Cash calculator:** when the payment is Cash, a window opens to take the money: total due, keypad (also works from a keyboard), banknote shortcuts (+20 / +50 / +100 / +500 / +1000, they add up), **Exact**, and the **change to give back** (or "still to pay" in red). Confirm is only possible once the received amount covers the total. It opens on **Pay Now + Cash** when sending the order, and on **Mark paid + Cash** in the Active orders drawer for Pay Later orders; the change is repeated in the confirmation toast. Other methods skip it. The amount received is only a helper and is not stored; the order is recorded as paid for its exact total.
 - **Send to kitchen:** creates the order, deducts stock, and shows a warning toast if stock records were short (a shortfall never blocks a sale).
-- **Counter-only orders:** if every item in the cart is switched off for the kitchen in Admin (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
+- **Counter-only orders:** if every item in the cart is switched off for the kitchen in Menu & Stock (e.g. only water), the cart says so, the button reads "Place Order (no kitchen)" and the order starts as **Ready**: hand it over from Active orders. Stock and payment work as usual.
 - **Active orders drawer:** live list with status, items and add-ons; mark paid (choose method), hand over, and see handed-over-but-unpaid orders until they are paid.
 - **Rejected orders:** a red bar under the header, a message, a vibration and an **alarm sound** (falling three notes, repeated every 30 seconds until the cashier opens the review window; the first tap on the screen unlocks the sound, and it follows the device volume) when the kitchen rejects an order; "Review" opens a window with the kitchen's reasons, the items and whether it was paid, where the cashier picks what happened with the customer and confirms the cancellation (stock returns) or sends it back to the kitchen.
 - Live clock (Bangkok time), connection indicator, sign-out.
@@ -54,7 +55,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Void** (MANAGER/OWNER only, reason required) cancels an order that should never have been rung up. The order is kept (never deleted), leaves the sales totals, and is written to the audit log. The dialog asks whether to **return the ingredients to stock** (tick for an order keyed in by mistake; untick if the food was already made) and has an "are you sure" step. A paid order is not refunded by the app: the cashier gives the money back. It is done on the **Owner dashboard** (`/dashboard`, Owner and Manager), in the **Today's orders** section at the bottom: every order of the day, newest first, voided ones greyed with the reason, and a **Void order** button on each normal order. Cashiers have no Void (it is not on the POS).
 - **Reject order** (kitchen cannot make it, a different thing from Void): the kitchen rejects the whole order with ticked reasons and an "are you sure" step (any kitchen staff; the "must be clocked in" check is switched off for now, see `REJECT_REQUIRES_CLOCK_IN` in `DEPLOY.md`), the order waits as `REJECT_PENDING`, and the cashier either confirms (picks what happened with the customer; stock is returned in full, the sale stops counting, a paid order must be refunded by hand) or sends it back to the kitchen. Every step is audited (`REJECT_ORDER`, `REJECT_CONFIRM`, `REJECT_RETURN`) and shown in the dashboard feed. While pending or rejected the order cannot be voided, paid or handed over.
 - **FIFO stock deduction** inside one transaction: oldest expiry first (items with no expiry last), every deduction logged as a stock transaction. Fractional needs are summed across the whole order and rounded once (8 slices of one pizza = exactly 1 dough ball).
-- **Sizes:** one recipe per pizza, scaled per size by a portion factor (placeholders: Medium 1, Small 0.6, Slice 0.125, adjustable in Admin).
+- **Sizes:** one recipe per pizza, scaled per size by a portion factor (placeholders: Medium 1, Small 0.6, Slice 0.125, adjustable in Menu & Stock).
 - **Half & Half:** no recipe of its own; each flavour's recipe is deducted at half a portion of the chosen size.
 - **Add-ons:** each ticked add-on is its own priced order row under the pizza, charged per pizza, with its own recipe deducted once per pizza (not scaled by size). Only valid on pizzas, active add-on items, no duplicates.
 - Order numbers (`CB-1001`...), today's list, active list, and a live event stream for POS, kitchen and dashboard.
@@ -77,7 +78,9 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 
 Supplies are skipped by expiry alerts but still raise low-stock alerts; they are adjusted by hand. Prep items are received like other stock today; automatic production batches are planned.
 
-## 6. Admin (`/admin`)
+## 6. Menu & Stock (`/menu-stock`) and Admin back office (`/admin`)
+
+Two separate pages, both for ADMIN and OWNER only (other roles are sent to their own home page, and the API refuses them). **Menu & Stock** has the first three groups below (menu and recipes, ingredients, stock adjust). **Admin** (back office) is for accounts and system things and today holds only **Staff & LINE**.
 
 **Menu and recipes (BOM)**
 - **Menu list:** search box (name, Pizza / Drink / Add-on), the list scrolls on its own with a sticky header, and the large yellow **Add New Menu** button sits right under the list box, so it is always in view and never mixed up with the recipe editor on the right.
@@ -116,12 +119,12 @@ Every create / update / delete here writes an audit log entry.
 
 ## 9. Platform
 
-- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
+- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Menu & Stock / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
 - **Timezone:** stored in UTC, calculated in Asia/Bangkok.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
-- **Search:** one search box component on the POS menu grid and the Admin menu, ingredient and stock-batch lists (every word must match, Thai works).
+- **Search:** one search box component on the POS menu grid and the Menu & Stock menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
 - **Database:** PostgreSQL via Prisma 6, 12 tables, 10 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.

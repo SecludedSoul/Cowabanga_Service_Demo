@@ -73,7 +73,7 @@ const halfHalfFlavours = computed(() => menu.items.filter((m) => m.category === 
 function pick(m: MenuItem) {
   if (m.isHalfHalf) {
     if (!m.sizes.some((s) => HALF_HALF_SIZES.includes(s.size)) || halfHalfFlavours.value.length < 2) {
-      showToast('error', 'Half & Half is not set up yet: add sizes in Admin and make sure at least two pizzas have sizes.', 6000);
+      showToast('error', 'Half & Half is not set up yet: add sizes in Menu & Stock and make sure at least two pizzas have sizes.', 6000);
       return;
     }
     optionsFor.value = m;

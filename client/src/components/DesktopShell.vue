@@ -12,7 +12,8 @@ const router = useRouter();
 const nav = [
   { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { to: '/schedule', label: 'Schedule', icon: 'calendar_month' },
-  { to: '/admin', label: 'Admin Master', icon: 'tune' },
+  { to: '/menu-stock', label: 'Menu & Stock', icon: 'inventory_2' },
+  { to: '/admin', label: 'Admin', icon: 'admin_panel_settings' },
   { to: '/pos', label: 'POS Launch', icon: 'point_of_sale' },
 ];
 // Only list destinations this role may open (router guard + API still enforce it).
