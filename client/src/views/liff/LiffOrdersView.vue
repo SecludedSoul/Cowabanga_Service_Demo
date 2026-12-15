@@ -7,6 +7,7 @@ import { reasonLabel } from '@/lib/rejectReasons';
 import { ApiError } from '@/lib/api';
 import { groupOrderItems } from '@/lib/orderItems';
 import { bangkokClock, elapsed } from '@/lib/format';
+import { platformLabel } from '@/lib/deliveryPlatforms';
 import type { Order } from '@/lib/types';
 import { useOrderAlerts } from '@/lib/orderAlerts';
 import { useOrdersStore } from '@/stores/orders';
@@ -152,10 +153,19 @@ onBeforeUnmount(() => {
         <span class="text-dark-on-surface-variant">In at {{ bangkokClock(new Date(o.createdAt)) }}</span>
       </div>
 
+      <!-- Delivery: which app, and the order code from that app (so the rider's order can be matched) -->
+      <div v-if="o.paymentMethod === 'DELIVERY'" class="-mt-gutter-xs flex flex-wrap items-center gap-gutter-sm font-label text-label-md">
+        <span class="px-gutter-sm py-[2px] rounded-full border border-brand-yellow text-brand-yellow">Delivery · {{ platformLabel(o.deliveryPlatform) }}</span>
+        <span v-if="o.externalOrderRef" class="px-gutter-sm py-[2px] rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-title text-title-md tracking-wide select-all">{{ o.externalOrderRef }}</span>
+      </div>
+
       <ul class="flex flex-col gap-gutter-xs border-y border-dark-outline-variant py-gutter-sm">
         <li v-for="g in kitchenItems(o)" :key="g.item.id" class="font-title text-title-md">
           {{ g.item.quantity }}× {{ g.item.name }}
           <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md font-body text-body-md text-brand-yellow">+ {{ a.name }}</span>
+          <span v-if="g.item.note" class="mt-gutter-xs px-gutter-sm py-gutter-xs rounded-lg bg-warning text-on-warning font-label text-label-md flex items-start gap-gutter-xs break-words">
+            <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">edit_note</span>{{ g.item.note }}
+          </span>
         </li>
       </ul>
 

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api } from '@/lib/api';
 import { SIZE_LABEL } from '@/lib/types';
+import { parseAppPrice } from '@/lib/deliveryPlatforms';
 import type { MenuItem, Order, PaymentMethod, PizzaSize, StockWarning } from '@/lib/types';
 
 /** What the cashier picked in the options window (size, and the two flavours for Half & Half). */
@@ -29,7 +30,11 @@ interface CartLine {
   /** Pizza price + add-ons, per pizza (display only; the server re-prices). */
   unitPrice: number;
   quantity: number;
+  /** Remark for the kitchen ("less cheese"). Empty = none. */
+  note: string;
 }
+
+let lineSeq = 0;
 
 export const useCartStore = defineStore('cart', () => {
   const lines = ref<CartLine[]>([]);
@@ -37,24 +42,32 @@ export const useCartStore = defineStore('cart', () => {
   const paymentMethod = ref<PaymentMethod>('CASH');
   /** Which delivery platform, when paymentMethod is DELIVERY (Grab / LINE MAN / ShopeeFood). Required then. */
   const deliveryPlatform = ref<string | null>(null);
+  /** Delivery: the price shown in the delivery app, as typed (it becomes the order total) and the app's order code. */
+  const deliveryTotal = ref('');
+  const deliveryRef = ref('');
   const submitting = ref(false);
 
   const itemCount = computed(() => lines.value.reduce((n, l) => n + l.quantity, 0));
   // Display only: the server re-prices every line from the database.
   const total = computed(() => lines.value.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0));
+  /** The app price once it is a valid number, else null. */
+  const appTotal = computed(() => (paymentMethod.value === 'DELIVERY' ? parseAppPrice(deliveryTotal.value) : null));
+  /** What the customer is charged: the app price for Delivery, else the menu total. */
+  const chargeTotal = computed(() => appTotal.value ?? total.value);
 
   function add(menu: MenuItem, options?: LineOptions) {
     const halves = options?.halves ? ([...options.halves].sort((a, b) => a.name.localeCompare(b.name)) as [MenuItem, MenuItem]) : null;
     const size = options?.size ?? null;
     const addOns = [...(options?.addOns ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     const key = [menu.id, size ?? '', halves?.map((h) => h.id).join(',') ?? '', addOns.map((a) => a.id).join(',')].join('|');
-    const existing = lines.value.find((l) => l.key === key);
+    // Another tap on the same pick adds to the line, unless that line carries a remark: then it is a different dish.
+    const existing = lines.value.find((l) => l.key.split('#')[0] === key && !l.note);
     if (existing) {
       existing.quantity = Math.min(99, existing.quantity + 1);
       return;
     }
     lines.value.push({
-      key,
+      key: lines.value.some((l) => l.key === key) ? `${key}#${++lineSeq}` : key,
       menu,
       size,
       halves,
@@ -64,7 +77,13 @@ export const useCartStore = defineStore('cart', () => {
       addOnIds: addOns.map((a) => a.id),
       unitPrice: (options?.price ?? menu.price) + addOns.reduce((sum, a) => sum + a.price, 0),
       quantity: 1,
+      note: '',
     });
+  }
+
+  function setNote(key: string, note: string) {
+    const line = lines.value.find((l) => l.key === key);
+    if (line) line.note = note.slice(0, 200);
   }
 
   function change(key: string, delta: number) {
@@ -79,6 +98,8 @@ export const useCartStore = defineStore('cart', () => {
     payNow.value = true;
     paymentMethod.value = 'CASH';
     deliveryPlatform.value = null;
+    deliveryTotal.value = '';
+    deliveryRef.value = '';
   }
 
   async function submit(): Promise<{ order: Order; stockWarnings: StockWarning[] }> {
@@ -92,9 +113,12 @@ export const useCartStore = defineStore('cart', () => {
             ...(l.size ? { size: l.size } : {}),
             ...(l.halves ? { halves: [l.halves[0].id, l.halves[1].id] } : {}),
             ...(l.addOnIds.length ? { addOns: l.addOnIds } : {}),
+            ...(l.note.trim() ? { note: l.note.trim() } : {}),
           })),
           paymentMethod: paymentMethod.value,
-          ...(paymentMethod.value === 'DELIVERY' ? { deliveryPlatform: deliveryPlatform.value } : {}),
+          ...(paymentMethod.value === 'DELIVERY'
+            ? { deliveryPlatform: deliveryPlatform.value, deliveryTotal: appTotal.value, ...(deliveryRef.value.trim() ? { externalOrderRef: deliveryRef.value.trim() } : {}) }
+            : {}),
           payNow: payNow.value,
         },
       });
@@ -105,5 +129,5 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  return { lines, payNow, paymentMethod, deliveryPlatform, submitting, itemCount, total, add, change, clear, submit };
+  return { lines, payNow, paymentMethod, deliveryPlatform, deliveryTotal, deliveryRef, submitting, itemCount, total, appTotal, chargeTotal, add, change, setNote, clear, submit };
 });

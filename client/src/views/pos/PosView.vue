@@ -18,7 +18,7 @@ import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
 import { HALF_HALF_SIZES } from '@/lib/types';
-import { DELIVERY_PLATFORMS, methodLabel } from '@/lib/deliveryPlatforms';
+import { DELIVERY_PLATFORMS, methodLabel, parseAppPrice, validOrderRef } from '@/lib/deliveryPlatforms';
 import type { MenuCategory, MenuItem, Order, PaymentMethod } from '@/lib/types';
 import type { LineOptions } from '@/stores/cart';
 import { useAuthStore } from '@/stores/auth';
@@ -106,9 +106,18 @@ watch(() => cart.paymentMethod, async (m) => {
   platformGroup.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 });
 const needsPlatform = computed(() => cart.paymentMethod === 'DELIVERY' && !cart.deliveryPlatform);
+// A Delivery order is charged what the delivery app shows, so the cashier must type that price (and may add the app's order code).
+const needsAppPrice = computed(() => cart.paymentMethod === 'DELIVERY' && cart.appTotal === null);
+const badRef = computed(() => !validOrderRef(cart.deliveryRef));
+const deliveryIncomplete = computed(() => needsPlatform.value || needsAppPrice.value || (cart.paymentMethod === 'DELIVERY' && badRef.value));
+const deliveryHint = computed(() =>
+  needsPlatform.value ? 'Choose where this order came from.' : needsAppPrice.value ? 'Type the order price shown in the delivery app.' : badRef.value ? 'The app order code can only use letters, numbers and - _ #.' : '',
+);
+// Remarks for the kitchen: which cart line has its note box open.
+const noteOpen = ref<Record<string, boolean>>({});
 
 function startSend() {
-  if (!cart.lines.length || cart.submitting || needsPlatform.value) return;
+  if (!cart.lines.length || cart.submitting || deliveryIncomplete.value) return;
   if (cart.payNow && cart.paymentMethod === 'CASH') {
     cashFor.value = { total: cart.total, title: 'Take cash', confirmLabel: 'Received · Send to Kitchen', done: (change) => sendToKitchen(change) };
   } else {
@@ -159,17 +168,24 @@ const paidWith = (o: Order) => payMethodFor.value[o.id] ?? o.paymentMethod;
 // Platform for an unpaid order settled as Delivery: what the cashier picked here, else what the order already has.
 const platformFor = ref<Record<string, string>>({});
 const platformOf = (o: Order) => platformFor.value[o.id] ?? o.deliveryPlatform;
-const cannotSettle = (o: Order) => paidWith(o) === 'DELIVERY' && !platformOf(o);
+// Price from the delivery app and its order code for an unpaid order settled as Delivery (prefilled when it was made as Delivery).
+const appTotalFor = ref<Record<string, string>>({});
+const appRefFor = ref<Record<string, string>>({});
+const appTotalText = (o: Order) => appTotalFor.value[o.id] ?? (o.paymentMethod === 'DELIVERY' ? String(o.totalAmount) : '');
+const appRefText = (o: Order) => appRefFor.value[o.id] ?? o.externalOrderRef ?? '';
+const cannotSettle = (o: Order) =>
+  paidWith(o) === 'DELIVERY' && (!platformOf(o) || parseAppPrice(appTotalText(o)) === null || !validOrderRef(appRefText(o)));
+const settleLabel = (o: Order) => (!platformOf(o) && paidWith(o) === 'DELIVERY' ? 'Choose the delivery platform' : cannotSettle(o) ? 'Enter the app price' : 'Mark paid');
 const pay = (o: Order, change = 0) =>
   run(o, async () => {
-    await orders.pay(o.id, paidWith(o), platformOf(o));
+    await orders.pay(o.id, paidWith(o), platformOf(o), { total: parseAppPrice(appTotalText(o)), ref: appRefText(o) });
     if (change > 0) showToast('success', `${o.orderNumber} paid${changeNote(change)}`, 8000);
   });
 // Cash settles through the calculator; other methods are marked paid straight away.
 function settle(o: Order) {
   if (cannotSettle(o)) return;
   if (paidWith(o) === 'CASH') {
-    cashFor.value = { total: o.totalAmount, title: `Take cash · ${o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(o, change) };
+    cashFor.value = { total: o.subtotal, title: `Take cash · ${o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(o, change) };
   } else {
     void pay(o);
   }
@@ -328,7 +344,7 @@ onBeforeUnmount(() => {
       <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-md md:min-h-0 md:overflow-hidden overscroll-contain">
         <!-- Scrolls on a short screen; the send button below it never moves -->
         <div class="flex flex-col justify-between gap-gutter-md flex-1 min-h-0 md:overflow-y-auto overscroll-contain">
-        <div class="flex flex-col gap-gutter-md min-h-[160px] flex-1">
+        <div class="flex flex-col gap-gutter-md min-h-[220px] flex-1">
           <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant shrink-0">
             <div class="flex flex-col">
               <span class="font-label text-label-sm text-brand-yellow uppercase">Current order</span>
@@ -344,23 +360,49 @@ onBeforeUnmount(() => {
             <div
               v-for="l in cart.lines"
               :key="l.key"
-              class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between gap-gutter-sm"
+              class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-xs"
             >
-              <div class="flex flex-col min-w-0">
-                <span class="font-label text-label-lg truncate">{{ l.label }}</span>
-                <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ l.detail }}</span>
-                <span v-for="n in l.addOnNames" :key="n" class="font-body text-body-sm text-brand-yellow truncate">+ {{ n }}</span>
-                <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <div class="flex flex-col min-w-0">
+                  <span class="font-label text-label-lg truncate">{{ l.label }}</span>
+                  <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ l.detail }}</span>
+                  <span v-for="n in l.addOnNames" :key="n" class="font-body text-body-sm text-brand-yellow truncate">+ {{ n }}</span>
+                  <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
+                  <span v-if="l.note && !noteOpen[l.key]" class="font-body text-body-sm text-warning break-words">Note: {{ l.note }}</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs shrink-0">
+                  <button
+                    type="button"
+                    :aria-label="l.note ? 'Edit note' : 'Add note'"
+                    :aria-expanded="!!noteOpen[l.key]"
+                    class="w-12 h-12 rounded-full border flex items-center justify-center"
+                    :class="l.note || noteOpen[l.key] ? 'border-warning text-warning' : 'bg-dark-surface-container-high border-dark-outline-variant hover:border-brand-yellow'"
+                    @click="noteOpen[l.key] = !noteOpen[l.key]"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
+                  </button>
+                  <button type="button" aria-label="Decrease quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, -1)">
+                    <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+                  </button>
+                  <span class="w-6 text-center font-title text-title-md tabular-nums">{{ l.quantity }}</span>
+                  <button type="button" aria-label="Increase quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, 1)">
+                    <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                  </button>
+                </div>
               </div>
-              <div class="flex items-center gap-gutter-xs shrink-0">
-                <button type="button" aria-label="Decrease quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, -1)">
-                  <span class="material-symbols-outlined" aria-hidden="true">remove</span>
-                </button>
-                <span class="w-6 text-center font-title text-title-md tabular-nums">{{ l.quantity }}</span>
-                <button type="button" aria-label="Increase quantity" class="w-12 h-12 rounded-full bg-dark-surface-container-high border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" @click="cart.change(l.key, 1)">
-                  <span class="material-symbols-outlined" aria-hidden="true">add</span>
-                </button>
-              </div>
+              <input
+                v-if="noteOpen[l.key]"
+                :value="l.note"
+                type="text"
+                maxlength="200"
+                enterkeyhint="done"
+                autocomplete="off"
+                :aria-label="`Note for ${l.label}`"
+                placeholder="Note for the kitchen, e.g. less cheese"
+                class="w-full min-h-[44px] px-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow font-body text-body-md"
+                @input="cart.setNote(l.key, ($event.target as HTMLInputElement).value)"
+                @keydown.enter.prevent="noteOpen[l.key] = false"
+              />
             </div>
           </div>
         </div>
@@ -369,7 +411,7 @@ onBeforeUnmount(() => {
           <div class="flex flex-col gap-gutter-xs">
             <div class="flex items-center justify-between">
               <span class="font-title text-title-lg">Total</span>
-              <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.total) }}</span>
+              <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.chargeTotal) }}</span>
             </div>
           </div>
 
@@ -409,7 +451,15 @@ onBeforeUnmount(() => {
                   {{ p.label }}
                 </button>
               </div>
-              <p v-if="needsPlatform" class="font-body text-body-sm text-warning">Delivery platform: choose where this order came from.</p>
+              <div class="grid grid-cols-2 gap-gutter-xs">
+                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">Price in the app (THB)
+                  <input v-model="cart.deliveryTotal" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" aria-required="true" class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="needsAppPrice ? 'border-warning' : 'border-dark-outline-variant'" />
+                </label>
+                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
+                  <input v-model="cart.deliveryRef" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border font-title text-title-md normal-case text-dark-on-surface" :class="badRef ? 'border-danger' : 'border-dark-outline-variant'" />
+                </label>
+              </div>
+              <p v-if="deliveryHint" class="font-body text-body-sm text-warning">Delivery: {{ deliveryHint }}</p>
             </div>
           </div>
 
@@ -430,7 +480,7 @@ onBeforeUnmount(() => {
           <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
-            :disabled="!cart.lines.length || cart.submitting || needsPlatform"
+            :disabled="!cart.lines.length || cart.submitting || deliveryIncomplete"
             class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
             @click="startSend"
           >
@@ -482,10 +532,11 @@ onBeforeUnmount(() => {
               <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
                 {{ g.item.quantity }}× {{ g.item.name }}
                 <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
+                <span v-if="g.item.note" class="block pl-gutter-md text-warning break-words">Note: {{ g.item.note }}</span>
               </li>
             </ul>
             <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}</span>
+              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}<template v-if="o.externalOrderRef"> · {{ o.externalOrderRef }}</template></span>
               <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
             </div>
 
@@ -519,8 +570,16 @@ onBeforeUnmount(() => {
                   {{ p.label }}
                 </button>
               </div>
+              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-2 gap-gutter-xs">
+                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">Price in the app (THB)
+                  <input :value="appTotalText(o)" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="parseAppPrice(appTotalText(o)) === null ? 'border-warning' : 'border-dark-outline-variant'" @input="appTotalFor[o.id] = ($event.target as HTMLInputElement).value" />
+                </label>
+                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
+                  <input :value="appRefText(o)" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md normal-case text-dark-on-surface" :class="validOrderRef(appRefText(o)) ? 'border-dark-outline-variant' : 'border-danger'" @input="appRefFor[o.id] = ($event.target as HTMLInputElement).value" />
+                </label>
+              </div>
               <button type="button" :disabled="busyOrder === o.id || cannotSettle(o)" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(o)">
-                {{ cannotSettle(o) ? 'Choose the delivery platform' : 'Mark paid' }}
+                {{ settleLabel(o) }}
               </button>
             </template>
             <button

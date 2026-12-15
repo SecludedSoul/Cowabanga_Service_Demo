@@ -227,16 +227,18 @@ async function orderRows(start: Date, end: Date, withDate: boolean) {
     o.orderNumber,
     hhmm.format(o.createdAt),
     o.cashier.displayName,
-    o.items.map((i) => `${i.quantity}x ${i.menuNameSnapshot}`).join('; '),
+    o.items.map((i) => `${i.quantity}x ${i.menuNameSnapshot}${i.note ? ` [${i.note}]` : ''}`).join('; '),
     o.paymentMethod,
     o.paymentStatus,
     o.orderStatus,
     o.totalAmount.toFixed(2),
     o.voidReason ?? '',
     o.deliveryPlatform ? DELIVERY_PLATFORM_LABEL[o.deliveryPlatform as DeliveryPlatform] ?? o.deliveryPlatform : '',
+    o.externalOrderRef ?? '',
+    o.subtotal.toFixed(2),
   ]);
 }
-const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform'];
+const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform', 'App order code', 'Menu price THB'];
 
 // GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day (no date = today)
 dashboardRouter.get('/daily.csv', async (req, res) => {

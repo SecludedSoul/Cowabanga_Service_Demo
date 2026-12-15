@@ -238,6 +238,9 @@ model Order {
   // Sub-data of paymentMethod DELIVERY: which platform the order came from (GRAB / LINEMAN / SHOPEEFOOD, list in lib/deliveryPlatforms.ts).
   // Plain text on purpose so a new platform needs no migration. NULL for every other method and for Delivery orders made before this existed.
   deliveryPlatform String? @map("delivery_platform")
+  // Sub-data of DELIVERY: the order code shown in the delivery app (letters and digits, e.g. GF-4821). Optional, NULL for other methods.
+  // For a Delivery order total_amount is the price the cashier typed from the app (after the app's promos), subtotal stays the menu price.
+  externalOrderRef String? @map("external_order_ref")
   subtotal             Decimal       @db.Decimal(10, 2)
   totalAmount          Decimal       @map("total_amount") @db.Decimal(10, 2)
   cashierId            String        @map("cashier_id")
@@ -289,6 +292,8 @@ model OrderItem {
   // Snapshot of menu_items.needs_kitchen when the order was made (an add-on copies its pizza's value), so
   // flipping the switch later never changes how old orders are shown.
   needsKitchen      Boolean    @default(true) @map("needs_kitchen")
+  // Cashier's remark for this line ("less cheese", "well-done crust"), shown on the kitchen ticket. NULL = none.
+  note              String?
   halfAMenuItemId   String?    @map("half_a_menu_item_id")
   halfBMenuItemId   String?    @map("half_b_menu_item_id")
 

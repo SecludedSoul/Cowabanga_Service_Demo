@@ -25,3 +25,29 @@ export function platformForPayment(method: string, platform: string | null | und
   }
   return platform as DeliveryPlatform;
 }
+
+/** The order code shown in the delivery app (letters, digits, - _ #; e.g. GF-4821). Empty means "not entered". */
+export function normalizeOrderRef(raw: string | null | undefined): string | null {
+  const v = (raw ?? '').trim();
+  if (!v) return null;
+  if (!/^[A-Za-z0-9_#-]{1,40}$/.test(v)) {
+    throw new HttpError(400, 'The app order code can only use letters, numbers and - _ # (up to 40 characters)');
+  }
+  return v;
+}
+
+/** The price shown in the delivery app, which a Delivery order must carry (the cashier types it). */
+export function requireAppTotal(raw: number | null | undefined): number {
+  if (raw === null || raw === undefined || !(raw > 0) || raw > 1_000_000 || Math.abs(raw * 100 - Math.round(raw * 100)) > 1e-6) {
+    throw new HttpError(400, 'Enter the order price shown in the delivery app (more than 0, at most 2 decimals)');
+  }
+  return raw;
+}
+
+/** A cashier's remark on one order line: single spaces, max 200 characters. Empty means none. */
+export function normalizeLineNote(raw: string | null | undefined): string | null {
+  const v = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!v) return null;
+  if (v.length > 200) throw new HttpError(400, 'A note can be up to 200 characters');
+  return v;
+}

@@ -15,3 +15,14 @@ export const platformLabel = (code: string | null | undefined) => DELIVERY_PLATF
 /** Payment method as shown on a ticket: "Delivery · Grab" (just "Delivery" for an older order with no platform). */
 export const methodLabel = (method: string, platform: string | null | undefined) =>
   method === 'DELIVERY' && platform ? `Delivery · ${platformLabel(platform)}` : method;
+
+/** The price typed from the delivery app: a number above 0 with at most 2 decimals, else null (used by the POS before sending). */
+export function parseAppPrice(text: string): number | null {
+  const t = text.replace(/[,\s฿]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const n = Number(t);
+  return n > 0 && n <= 1_000_000 ? n : null;
+}
+
+/** Same rule as the server: letters, digits and - _ # only (up to 40). Empty is fine (the code is optional). */
+export const validOrderRef = (text: string) => text.trim() === '' || /^[A-Za-z0-9_#-]{1,40}$/.test(text.trim());

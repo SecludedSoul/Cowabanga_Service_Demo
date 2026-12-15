@@ -1,6 +1,7 @@
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { bangkokDateString, shiftDateValue } from '../lib/time';
+import { DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
 import { appLink, pushText } from './line';
 import type { OrderDto } from './orders';
 
@@ -58,15 +59,22 @@ function kitchenLines(order: OrderDto): string[] {
   for (const i of order.items) if (i.parentItemId) addOns.set(i.parentItemId, [...(addOns.get(i.parentItemId) ?? []), i.name]);
   const lines = order.items
     .filter((i) => !i.parentItemId && i.needsKitchen)
-    .map((i) => `${i.quantity}× ${i.name}${addOns.get(i.id)?.length ? ` + ${addOns.get(i.id)!.join(' + ')}` : ''}`);
+    .map((i) => `${i.quantity}× ${i.name}${addOns.get(i.id)?.length ? ` + ${addOns.get(i.id)!.join(' + ')}` : ''}${i.note ? ` [${i.note}]` : ''}`);
   return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `+${lines.length - MAX_LINES} more`] : lines;
+}
+
+/** "Delivery · Grab · GF-4821" for a Delivery order (which app and its order code), nothing otherwise. */
+function deliveryLine(order: OrderDto): string[] {
+  if (order.paymentMethod !== 'DELIVERY') return [];
+  const label = DELIVERY_PLATFORM_LABEL[order.deliveryPlatform as DeliveryPlatform] ?? order.deliveryPlatform;
+  return [['Delivery', label, order.externalOrderRef].filter(Boolean).join(' · ')];
 }
 
 /** The text of one message: a single order with its kitchen items, or several orders merged. Pure, for tests. */
 export function buildKitchenMessage(orders: OrderDto[], fallback: boolean): string {
   const head =
     orders.length === 1
-      ? [`New order ${orders[0].orderNumber}`, ...kitchenLines(orders[0])]
+      ? [`New order ${orders[0].orderNumber}`, ...deliveryLine(orders[0]), ...kitchenLines(orders[0])]
       : [
           `${orders.length} new orders: ${orders.slice(0, MAX_LINES).map((o) => o.orderNumber).join(', ')}${orders.length > MAX_LINES ? ` +${orders.length - MAX_LINES} more` : ''}`,
         ];

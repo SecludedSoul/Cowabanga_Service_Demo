@@ -80,10 +80,11 @@ async function submitVoid(reason: string, returnStock: boolean) {
         <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
           {{ g.item.quantity }}× {{ g.item.name }}
           <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
+          <span v-if="g.item.note" class="block pl-gutter-md text-warning break-words">Note: {{ g.item.note }}</span>
         </li>
       </ul>
       <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-        <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}</span>
+        <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}<template v-if="o.externalOrderRef"> · {{ o.externalOrderRef }}</template></span>
         <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
       </div>
       <p v-if="o.paymentStatus === 'VOID' && o.voidReason" class="font-body text-body-sm text-danger">Voided: {{ o.voidReason }}</p>

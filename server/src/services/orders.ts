@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
-import { platformForPayment } from '../lib/deliveryPlatforms';
+import { normalizeLineNote, normalizeOrderRef, platformForPayment, requireAppTotal } from '../lib/deliveryPlatforms';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
@@ -38,6 +38,9 @@ export function toOrderDto(o: OrderWithRelations) {
     paymentMethod: o.paymentMethod,
     // Which platform a DELIVERY order came from (null for other methods and for Delivery orders made before this existed).
     deliveryPlatform: o.deliveryPlatform,
+    // The order code from the delivery app (Delivery orders only, optional).
+    externalOrderRef: o.externalOrderRef,
+    // For a Delivery order totalAmount is the price typed from the app and subtotal the menu price; otherwise they are equal.
     subtotal: o.subtotal.toNumber(),
     totalAmount: o.totalAmount.toNumber(),
     // false = nothing in this order is made in the kitchen (e.g. only water): it skips the kitchen screen.
@@ -65,6 +68,8 @@ export function toOrderDto(o: OrderWithRelations) {
       parentItemId: i.parentItemId,
       needsKitchen: i.needsKitchen,
       name: i.menuNameSnapshot,
+      // The cashier's remark for this line (null = none), shown on the kitchen ticket.
+      note: i.note,
       size: i.size,
       unitPrice: i.unitPriceSnapshot.toNumber(),
       quantity: i.quantity,
@@ -106,6 +111,8 @@ export interface CreateOrderLineInput {
   halves?: [string, string];
   /** Add-ons ticked for this pizza (menu items of category ADD_ON), one of each per pizza. */
   addOns?: string[];
+  /** Remark for the kitchen, e.g. "less cheese". */
+  note?: string | null;
 }
 
 export interface CreateOrderInput {
@@ -113,6 +120,10 @@ export interface CreateOrderInput {
   paymentMethod: PaymentMethod;
   /** Required when paymentMethod is DELIVERY (GRAB / LINEMAN / SHOPEEFOOD); ignored otherwise. */
   deliveryPlatform?: string | null;
+  /** Required when paymentMethod is DELIVERY: the price shown in the delivery app. It becomes the order total. */
+  deliveryTotal?: number | null;
+  /** Delivery only, optional: the order code from the delivery app. */
+  externalOrderRef?: string | null;
   payNow: boolean;
 }
 
@@ -214,10 +225,12 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   for (const line of input.items) {
     const halves = line.halves ? ([...line.halves].sort() as [string, string]) : undefined;
     const addOns = line.addOns?.length ? [...line.addOns].sort() : undefined;
-    const key = `${line.menuItemId}|${line.size ?? ''}|${halves?.join(',') ?? ''}|${addOns?.join(',') ?? ''}`;
+    const note = normalizeLineNote(line.note) ?? undefined;
+    // Lines with different remarks stay separate: "1 pizza" and "1 pizza, less cheese" are cooked differently.
+    const key = `${line.menuItemId}|${line.size ?? ''}|${halves?.join(',') ?? ''}|${addOns?.join(',') ?? ''}|${note ?? ''}`;
     const existing = merged.get(key);
     if (existing) existing.quantity += line.quantity;
-    else merged.set(key, { ...line, halves, addOns });
+    else merged.set(key, { ...line, halves, addOns, note });
   }
 
   const ids = new Set<string>();
@@ -232,7 +245,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   const lines = [...merged.values()].map((l) => {
     const priced = priceLine(l, byId);
     // Explicit id so the add-on rows can point at their pizza row.
-    return { ...priced, id: randomUUID(), quantity: l.quantity, lineTotal: priced.unitPrice.mul(l.quantity) };
+    return { ...priced, id: randomUUID(), quantity: l.quantity, note: l.note ?? null, lineTotal: priced.unitPrice.mul(l.quantity) };
   });
   // Add-ons are charged per pizza: quantity x price, on top of the pizza line.
   const addOnTotal = (l: (typeof lines)[number]) => l.addOns.reduce((s, a) => s.add(a.price.mul(l.quantity)), new Prisma.Decimal(0));
@@ -240,6 +253,10 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   // An order with nothing to cook (only items switched off for the kitchen) skips it and starts as READY.
   // Delivery needs a platform (Grab / LINE MAN / ShopeeFood); any other method stores none. Checked before anything is written.
   const deliveryPlatform = platformForPayment(input.paymentMethod, input.deliveryPlatform);
+  // A Delivery order is charged what the delivery app shows (promos and codes included): the cashier types it, subtotal keeps the menu price.
+  const isDelivery = input.paymentMethod === 'DELIVERY';
+  const appTotal = isDelivery ? new Prisma.Decimal(requireAppTotal(input.deliveryTotal)) : null;
+  const externalOrderRef = isDelivery ? normalizeOrderRef(input.externalOrderRef) : null;
   const goesToKitchen = lines.some((l) => l.menu.needsKitchen);
 
   // orderNumber has a unique index; if two cashiers collide, retry with a fresh number.
@@ -252,10 +269,11 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
             orderStatus: goesToKitchen ? 'NEW' : 'READY',
             paymentMethod: input.paymentMethod,
             deliveryPlatform,
+            externalOrderRef,
             paymentStatus: input.payNow ? 'PAID' : 'UNPAID',
             paidAt: input.payNow ? new Date() : null,
             subtotal,
-            totalAmount: subtotal,
+            totalAmount: appTotal ?? subtotal,
             cashierId,
             items: {
               create: lines.map((l) => ({
@@ -265,6 +283,7 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
                 unitPriceSnapshot: l.unitPrice,
                 quantity: l.quantity,
                 lineTotal: l.lineTotal,
+                note: l.note ?? null,
                 size: l.size,
                 needsKitchen: l.menu.needsKitchen,
                 halfAMenuItemId: l.halves?.[0].id ?? null,
@@ -350,12 +369,30 @@ export async function advanceKitchenStatus(orderId: string, to: 'PREPARING' | 'R
   return dto;
 }
 
+/** What the cashier typed when settling as Delivery (both optional when the order is already a Delivery order). */
+export interface DeliverySettle {
+  deliveryTotal?: number | null;
+  externalOrderRef?: string | null;
+}
+
 /** Settle a Pay Later order. */
-export async function markPaid(orderId: string, method: PaymentMethod, platform?: string | null) {
+export async function markPaid(orderId: string, method: PaymentMethod, platform?: string | null, extra: DeliverySettle = {}) {
   const deliveryPlatform = platformForPayment(method, platform);
+  const before = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { paymentMethod: true, subtotal: true, totalAmount: true, externalOrderRef: true },
+  });
+  if (!before) throw new HttpError(404, 'Order not found');
+  const wasDelivery = before.paymentMethod === 'DELIVERY';
+  // Delivery: the app price (typed now, else the one the order already carries). Anything else is charged at menu prices.
+  const totalAmount =
+    method === 'DELIVERY'
+      ? new Prisma.Decimal(requireAppTotal(extra.deliveryTotal ?? (wasDelivery ? before.totalAmount.toNumber() : null)))
+      : before.subtotal;
+  const externalOrderRef = method === 'DELIVERY' ? (extra.externalOrderRef !== undefined ? normalizeOrderRef(extra.externalOrderRef) : wasDelivery ? before.externalOrderRef : null) : null;
   const result = await prisma.order.updateMany({
     where: { id: orderId, paymentStatus: 'UNPAID', orderStatus: { notIn: ['CANCELLED', 'REJECT_PENDING', 'REJECTED'] } },
-    data: { paymentStatus: 'PAID', paymentMethod: method, deliveryPlatform, paidAt: new Date() },
+    data: { paymentStatus: 'PAID', paymentMethod: method, deliveryPlatform, totalAmount, externalOrderRef, paidAt: new Date() },
   });
   if (result.count === 0) {
     const existing = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true, orderStatus: true } });
