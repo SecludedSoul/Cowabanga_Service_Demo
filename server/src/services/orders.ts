@@ -164,7 +164,7 @@ function resolveAddOns(line: CreateOrderLineInput, menu: MenuWithSizes, byId: Ma
 /** Validate one requested line against the catalogue and price it from the database. */
 function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>): PricedLine {
   const menu = byId.get(line.menuItemId);
-  if (!menu?.isActive) throw new HttpError(400, 'One or more menu items are unavailable');
+  if (!menu?.isActive) throw new HttpError(400, menu ? `${menu.name} is no longer on the menu: remove it from the order` : 'An item in the order is no longer on the menu: remove it');
   const addOns = resolveAddOns(line, menu, byId);
 
   if (menu.isHalfHalf) {

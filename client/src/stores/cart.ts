@@ -93,6 +93,41 @@ export const useCartStore = defineStore('cart', () => {
     if (line.quantity <= 0) lines.value = lines.value.filter((l) => l !== line);
   }
 
+  /**
+   * Cart lines that can no longer be sold as picked, judged by the current menu: the item (or a flavour / add-on) was
+   * switched off or deleted, or the chosen size is not sold any more. The server refuses them too; this tells the cashier first.
+   */
+  function unavailableKeys(menuItems: MenuItem[]): Set<string> {
+    const byId = new Map(menuItems.map((m) => [m.id, m]));
+    const gone = new Set<string>();
+    if (!menuItems.length) return gone; // menu not loaded yet: say nothing
+    const sells = (m: MenuItem | undefined, size: PizzaSize | null) => !!m && (size ? m.sizes.some((s) => s.size === size) : m.sizes.length === 0);
+    for (const l of lines.value) {
+      const cur = byId.get(l.menu.id);
+      const ok = sells(cur, l.size) && (l.halves ?? []).every((h) => sells(byId.get(h.id), l.size)) && l.addOnIds.every((id) => byId.has(id));
+      if (!ok) gone.add(l.key);
+    }
+    return gone;
+  }
+
+  /** Refresh the prices shown on the lines from the current menu (the server always re-prices anyway). Returns true if any changed. */
+  function reprice(menuItems: MenuItem[]): boolean {
+    const byId = new Map(menuItems.map((m) => [m.id, m]));
+    let changed = false;
+    for (const l of lines.value) {
+      const cur = byId.get(l.menu.id);
+      if (!cur) continue;
+      const base = l.size ? cur.sizes.find((s) => s.size === l.size)?.price : cur.price;
+      if (base === undefined) continue;
+      const price = base + l.addOnIds.reduce((sum, id) => sum + (byId.get(id)?.price ?? 0), 0);
+      if (price !== l.unitPrice) {
+        l.unitPrice = price;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function clear() {
     lines.value = [];
     payNow.value = true;
@@ -129,5 +164,5 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  return { lines, payNow, paymentMethod, deliveryPlatform, deliveryTotal, deliveryRef, submitting, itemCount, total, appTotal, chargeTotal, add, change, setNote, clear, submit };
+  return { lines, payNow, paymentMethod, deliveryPlatform, deliveryTotal, deliveryRef, submitting, itemCount, total, appTotal, chargeTotal, add, change, setNote, unavailableKeys, reprice, clear, submit };
 });
