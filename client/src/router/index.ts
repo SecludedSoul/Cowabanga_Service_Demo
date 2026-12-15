@@ -41,7 +41,10 @@ export const router = createRouter({
 
     { path: '/dashboard', component: () => import('@/views/dashboard/DashboardView.vue'), meta: { allowedRoles: ['OWNER', 'MANAGER'] } },
     { path: '/schedule', component: () => import('@/views/schedule/ScheduleView.vue'), meta: { allowedRoles: ['MANAGER', 'OWNER'] } },
+    // Back office (accounts, LINE): ADMIN and OWNER only. The API behind it (/api/admin/staff) enforces the same.
     { path: '/admin', component: () => import('@/views/admin/AdminView.vue'), meta: { allowedRoles: ['ADMIN', 'OWNER'] } },
+    // Menu, recipes, ingredients, stock adjust. Same roles as before the split (the /api/admin routes behind it allow only these two).
+    { path: '/menu-stock', component: () => import('@/views/menustock/MenuStockView.vue'), meta: { allowedRoles: ['ADMIN', 'OWNER'] } },
     // Opened from the invite link an admin sends: links this LINE account to a staff account (no sign-in needed first).
     { path: '/liff/link', component: () => import('@/views/liff/LiffLinkView.vue'), meta: { public: true } },
     { path: '/liff/clock-in', component: () => import('@/views/liff/LiffClockInView.vue'), meta: { allowedRoles: ['STAFF'] } },

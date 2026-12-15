@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
+import NavRail from '@/components/NavRail.vue';
 import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import RejectReviewModal from '@/components/RejectReviewModal.vue';
@@ -73,7 +74,7 @@ const halfHalfFlavours = computed(() => menu.items.filter((m) => m.category === 
 function pick(m: MenuItem) {
   if (m.isHalfHalf) {
     if (!m.sizes.some((s) => HALF_HALF_SIZES.includes(s.size)) || halfHalfFlavours.value.length < 2) {
-      showToast('error', 'Half & Half is not set up yet: add sizes in Admin and make sure at least two pizzas have sizes.', 6000);
+      showToast('error', 'Half & Half is not set up yet: add sizes in Menu & Stock and make sure at least two pizzas have sizes.', 6000);
       return;
     }
     optionsFor.value = m;
@@ -252,8 +253,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- Managers and owners keep a slim navigation rail on the left (a cashier gets none); the POS itself is the rest of the width. -->
+  <div class="md:flex">
+  <NavRail />
   <!-- On iPad-sized screens the page itself never scrolls: the header stays put, the menu scrolls on its own and the cart keeps its pay button in view. dvh = the visible height even with the browser toolbar showing. -->
-  <div class="min-h-screen md:min-h-0 md:h-dvh md:overflow-hidden flex flex-col">
+  <div class="min-h-screen md:min-h-0 md:h-dvh md:overflow-hidden flex flex-col flex-1 min-w-0">
     <!-- Header -->
     <header class="sticky top-0 z-30 bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
       <div class="flex items-center gap-gutter-md">
@@ -532,5 +536,6 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
+  </div>
   </div>
 </template>

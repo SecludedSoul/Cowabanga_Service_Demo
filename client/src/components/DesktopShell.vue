@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useVisibleNav } from '@/lib/nav';
 import BrandLogo from '@/components/BrandLogo.vue';
 import { signOutAndLeave } from '@/lib/session';
 import { useAuthStore } from '@/stores/auth';
@@ -9,19 +9,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 
-const nav = [
-  { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
-  { to: '/schedule', label: 'Schedule', icon: 'calendar_month' },
-  { to: '/admin', label: 'Admin Master', icon: 'tune' },
-  { to: '/pos', label: 'POS Launch', icon: 'point_of_sale' },
-];
-// Only list destinations this role may open (router guard + API still enforce it).
-const visible = computed(() =>
-  nav.filter((n) => {
-    const allowed = router.resolve(n.to).meta.allowedRoles;
-    return !allowed || (auth.user && allowed.includes(auth.user.role));
-  }),
-);
+const visible = useVisibleNav();
 
 const signOut = () => signOutAndLeave(router);
 </script>
