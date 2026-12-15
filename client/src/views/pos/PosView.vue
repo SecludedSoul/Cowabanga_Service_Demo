@@ -117,7 +117,7 @@ const deliveryHint = computed(() =>
 const noteOpen = ref<Record<string, boolean>>({});
 
 function startSend() {
-  if (!cart.lines.length || cart.submitting || deliveryIncomplete.value) return;
+  if (!cart.lines.length || cart.submitting || deliveryIncomplete.value || goneLines.value.size) return;
   if (cart.payNow && cart.paymentMethod === 'CASH') {
     cashFor.value = { total: cart.total, title: 'Take cash', confirmLabel: 'Received · Send to Kitchen', done: (change) => sendToKitchen(change) };
   } else {
@@ -253,13 +253,45 @@ async function signOut() {
   await signOutAndLeave(router);
 }
 
+// --- menu refresh: the menu is fetched when the page opens, so edits made in Menu & Stock show up here after a refresh ---
+const refreshingMenu = ref(false);
+const MENU_AUTO_REFRESH_MS = 5 * 60_000;
+async function refreshMenu(manual: boolean) {
+  if (refreshingMenu.value) return;
+  refreshingMenu.value = true;
+  try {
+    const { added, removed, changed } = await menu.refresh();
+    const priced = cart.reprice(menu.items);
+    const parts = [added && `${added} new`, removed && `${removed} removed`, changed && `${changed} changed`].filter(Boolean);
+    if (parts.length || priced) showToast('warning', `Menu updated: ${parts.join(', ') || 'prices changed'}. Check the items in the cart.`, 6000);
+    else if (manual) showToast('success', 'Menu is up to date', 2500);
+  } catch (e) {
+    if (manual) showToast('error', errorText(e), 5000);
+  } finally {
+    refreshingMenu.value = false;
+  }
+}
+// Cart lines whose item, size, flavour or add-on is no longer on the menu (switched off or deleted since it was added).
+const goneLines = computed(() => cart.unavailableKeys(menu.items));
+let menuTimer: number | undefined;
+const onMenuVisible = () => {
+  // A tablet that slept or sat in another app: refresh when it comes back, unless it was fetched a moment ago.
+  if (!document.hidden && Date.now() - menu.loadedAt > 30_000) void refreshMenu(false);
+};
+
 onMounted(async () => {
+  menuTimer = window.setInterval(() => {
+    if (!document.hidden) void refreshMenu(false);
+  }, MENU_AUTO_REFRESH_MS);
+  document.addEventListener('visibilitychange', onMenuVisible);
   stopArm = rejectAlarm.arm();
   clockTimer = window.setInterval(() => (clock.value = bangkokClock()), 15_000);
   await Promise.all([menu.load(), orders.load()]).catch((e) => showToast('error', errorText(e), 6000));
   orders.connect();
 });
 onBeforeUnmount(() => {
+  window.clearInterval(menuTimer);
+  document.removeEventListener('visibilitychange', onMenuVisible);
   stopArm();
   window.clearInterval(alarmTimer);
   window.clearInterval(clockTimer);
@@ -299,6 +331,10 @@ onBeforeUnmount(() => {
           <span class="w-2 h-2 rounded-full" :class="orders.connected ? 'bg-success' : 'bg-warning'" aria-hidden="true"></span>
           <span class="font-label text-label-sm tabular-nums">{{ clock }} BKK</span>
         </div>
+        <button type="button" :disabled="refreshingMenu" aria-label="Refresh menu" title="Load the latest menu (after changes in Menu & Stock)" class="min-h-[48px] min-w-[48px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center gap-gutter-xs disabled:opacity-60" @click="refreshMenu(true)">
+          <span class="material-symbols-outlined" :class="refreshingMenu ? 'animate-spin' : ''" aria-hidden="true">refresh</span>
+          <span class="hidden xl:inline font-label text-label-md">Refresh menu</span>
+        </button>
         <button type="button" class="min-h-[48px] min-w-[48px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center gap-gutter-xs font-label text-label-md" aria-label="Sign out" @click="signOut">
           <span class="material-symbols-outlined" aria-hidden="true">logout</span>
           <span class="hidden lg:inline">Sign out</span>
@@ -360,8 +396,10 @@ onBeforeUnmount(() => {
             <div
               v-for="l in cart.lines"
               :key="l.key"
-              class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-xs"
+              class="p-gutter-sm rounded-lg bg-dark-surface-container border flex flex-col gap-gutter-xs"
+              :class="goneLines.has(l.key) ? 'border-danger' : 'border-dark-outline-variant'"
             >
+              <p v-if="goneLines.has(l.key)" class="font-label text-label-sm text-danger" role="alert">No longer on the menu: remove this line.</p>
               <!-- Row 1: the whole name, details, add-ons and note (full width, may wrap) -->
               <div class="flex flex-col min-w-0">
                 <span class="font-label text-label-lg break-words">{{ l.label }}</span>
@@ -482,7 +520,7 @@ onBeforeUnmount(() => {
           <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
-            :disabled="!cart.lines.length || cart.submitting || deliveryIncomplete"
+            :disabled="!cart.lines.length || cart.submitting || deliveryIncomplete || goneLines.size > 0"
             class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
             @click="startSend"
           >
