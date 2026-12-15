@@ -38,6 +38,13 @@ export const env = {
    * require STAFF to be clocked in today before they can reject an order; no code change needed.
    */
   rejectRequiresClockIn: process.env.REJECT_REQUIRES_CLOCK_IN === 'true',
+  /**
+   * PAUSED (owner decision 2026-12-15): the LINE message to the kitchen for every new order is OFF by default. The free LINE
+   * plan allows only 300 messages a month, so a busy day would need a paid plan. It will be reworked together with the
+   * LINE Official Account marketing / customer ordering work. Nothing was removed: set LINE_KITCHEN_PUSH=true to turn it back on
+   * (restart only). Staff screens still sign in through LINE LIFF; that is a different thing and is not paused.
+   */
+  lineKitchenPush: process.env.LINE_KITCHEN_PUSH === 'true',
   lineChannelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || undefined,
   /** The full LIFF id (VITE_LINE_LIFF_ID): deep links into the LIFF app are https://liff.line.me/<id>/<path>. */
   lineLiffId: process.env.VITE_LINE_LIFF_ID || undefined,
