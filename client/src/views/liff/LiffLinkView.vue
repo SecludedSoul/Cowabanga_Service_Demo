@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import { api, ApiError } from '@/lib/api';
+import { describePage, forgetLoads, LOOP_AT, registerLoad } from '@/lib/linkLoop';
 import { homeFor } from '@/router';
 import { LIFF_MOCK, LinkStepError, useAuthStore } from '@/stores/auth';
 
@@ -21,10 +22,20 @@ const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
 const info = ref('');
+// true when this page has loaded again and again within a minute: LINE is then not started (see lib/linkLoop.ts)
+const halted = ref(false); // (the error text carries the details; no button is shown in this state)
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 
 onMounted(async () => {
+  const loads = registerLoad();
+  if (!LIFF_MOCK && loads >= LOOP_AT) {
+    halted.value = true;
+    loading.value = false;
+    forgetLoads(); // so that the next try, after reading this, starts fresh
+    error.value = `This page kept reloading by itself, so it was stopped. Close it and open the invite link from your LINE chat. If it happens again, tell your admin and show them this line: ${describePage(loads)}`;
+    return;
+  }
   if (!token.value) {
     error.value = 'This page needs the invite link your manager sent you.';
     loading.value = false;
@@ -97,7 +108,7 @@ async function link() {
       </template>
 
       <template v-else>
-        <p role="alert" class="text-danger font-label text-label-md text-center">{{ error }}</p>
+        <p role="alert" class="text-danger font-label text-label-md text-center break-words">{{ error }}</p>
         <p class="font-body text-body-sm text-dark-on-surface-variant text-center">Ask your manager or admin to send you a new invite link.</p>
       </template>
     </section>
