@@ -362,15 +362,17 @@ onBeforeUnmount(() => {
               :key="l.key"
               class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-xs"
             >
-              <div class="flex items-center justify-between gap-gutter-sm">
-                <div class="flex flex-col min-w-0">
-                  <span class="font-label text-label-lg truncate">{{ l.label }}</span>
-                  <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant truncate">{{ l.detail }}</span>
-                  <span v-for="n in l.addOnNames" :key="n" class="font-body text-body-sm text-brand-yellow truncate">+ {{ n }}</span>
-                  <span class="font-body text-body-sm text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
-                  <span v-if="l.note && !noteOpen[l.key]" class="font-body text-body-sm text-warning break-words">Note: {{ l.note }}</span>
-                </div>
-                <div class="flex items-center gap-gutter-xs shrink-0">
+              <!-- Row 1: the whole name, details, add-ons and note (full width, may wrap) -->
+              <div class="flex flex-col min-w-0">
+                <span class="font-label text-label-lg break-words">{{ l.label }}</span>
+                <span v-if="l.detail" class="font-body text-body-sm text-dark-on-surface-variant break-words">{{ l.detail }}</span>
+                <span v-for="n in l.addOnNames" :key="n" class="font-body text-body-sm text-brand-yellow break-words">+ {{ n }}</span>
+                <span v-if="l.note && !noteOpen[l.key]" class="font-body text-body-sm text-warning break-words">Note: {{ l.note }}</span>
+              </div>
+              <!-- Row 2: price on the left, note and quantity buttons on the right -->
+              <div class="flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-gutter-xs">
+                <span class="font-body text-body-md text-brand-yellow tabular-nums">{{ formatTHBLong(l.unitPrice * l.quantity) }}</span>
+                <div class="flex items-center gap-gutter-xs ml-auto">
                   <button
                     type="button"
                     :aria-label="l.note ? 'Edit note' : 'Add note'"
@@ -451,11 +453,11 @@ onBeforeUnmount(() => {
                   {{ p.label }}
                 </button>
               </div>
-              <div class="grid grid-cols-2 gap-gutter-xs">
-                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">Price in the app (THB)
+              <div class="grid grid-cols-2 items-end gap-gutter-xs">
+                <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App price (THB)
                   <input v-model="cart.deliveryTotal" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" aria-required="true" class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="needsAppPrice ? 'border-warning' : 'border-dark-outline-variant'" />
                 </label>
-                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
+                <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
                   <input v-model="cart.deliveryRef" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border font-title text-title-md normal-case text-dark-on-surface" :class="badRef ? 'border-danger' : 'border-dark-outline-variant'" />
                 </label>
               </div>
@@ -570,11 +572,11 @@ onBeforeUnmount(() => {
                   {{ p.label }}
                 </button>
               </div>
-              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-2 gap-gutter-xs">
-                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">Price in the app (THB)
+              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-2 items-end gap-gutter-xs">
+                <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App price (THB)
                   <input :value="appTotalText(o)" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="parseAppPrice(appTotalText(o)) === null ? 'border-warning' : 'border-dark-outline-variant'" @input="appTotalFor[o.id] = ($event.target as HTMLInputElement).value" />
                 </label>
-                <label class="flex flex-col gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
+                <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
                   <input :value="appRefText(o)" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md normal-case text-dark-on-surface" :class="validOrderRef(appRefText(o)) ? 'border-dark-outline-variant' : 'border-danger'" @input="appRefFor[o.id] = ($event.target as HTMLInputElement).value" />
                 </label>
               </div>
