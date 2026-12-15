@@ -318,7 +318,6 @@ async function main() {
       data: [
         { staffId: headChef.id, shiftDate: day, startTime: start, endTime: end, duty: ShiftDuty.LINE_COOK, isHeadShift: beamIsHead, createdById: manager.id },
         { staffId: lineCook.id, shiftDate: day, startTime: start, endTime: end, duty: ShiftDuty.LINE_COOK, isHeadShift: !beamIsHead, createdById: manager.id },
-        { staffId: cashier.id, shiftDate: day, startTime: start, endTime: end, duty: ShiftDuty.CASHIER, isHeadShift: false, createdById: manager.id },
       ],
     });
   }

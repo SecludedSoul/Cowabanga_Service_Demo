@@ -74,7 +74,8 @@ dashboardRouter.get('/summary', async (req, res) => {
       where: { isActive: true },
       include: { batches: { where: { status: 'ACTIVE', remainingQuantity: { gt: 0 } }, orderBy: { expiresAt: 'asc' } } },
     }),
-    prisma.shift.findMany({ where: { shiftDate: todayDate }, include: { attendanceLog: true } }),
+    // the shared counter (POS) login is not a person on a shift
+    prisma.shift.findMany({ where: { shiftDate: todayDate, staff: { role: { not: 'CASHIER' } } }, include: { attendanceLog: true } }),
     // today: the latest entries; a past day: what was logged on that day
     prisma.auditLog.findMany({
       where: isToday ? undefined : { createdAt: { gte: start, lt: end } },

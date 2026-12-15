@@ -212,6 +212,11 @@ shiftsRouter.post('/attendance/:id/reject', verifyHeadShift, async (req, res) =>
   res.json({ ok: true });
 });
 
+// The CASHIER role is the shared counter (POS) login, not a person: it is never rostered, so it is left out of the schedule,
+// the payroll export and the "staff on shift" numbers. Real counter staff are STAFF accounts whose shift duty is Cashier.
+const NOT_POS_ACCOUNT = { staff: { role: { not: 'CASHIER' as const } } };
+const POS_ACCOUNT_MESSAGE = 'A counter (POS) account is not a person and has no shifts: schedule the person\'s own staff account instead';
+
 // ---------- manager: weekly schedule ---------------------------------------------------------
 
 // GET /api/shifts?week=YYYY-MM-DD  (any date inside the wanted Mon-Sun week; default today)
@@ -223,12 +228,12 @@ shiftsRouter.get('/', requireRole([...MANAGERS]), async (req, res) => {
 
   const [shifts, staff] = await Promise.all([
     prisma.shift.findMany({
-      where: { shiftDate: { gte: shiftDateValue(days[0]), lte: shiftDateValue(days[6]) } },
+      where: { shiftDate: { gte: shiftDateValue(days[0]), lte: shiftDateValue(days[6]) }, ...NOT_POS_ACCOUNT },
       include: shiftInclude,
       orderBy: [{ shiftDate: 'asc' }, { startTime: 'asc' }],
     }),
     prisma.user.findMany({
-      where: { isActive: true, role: { in: ['STAFF', 'CASHIER', 'MANAGER'] } },
+      where: { isActive: true, role: { in: ['STAFF', 'MANAGER'] } },
       select: { id: true, displayName: true, role: true },
       orderBy: { displayName: 'asc' },
     }),
@@ -256,8 +261,9 @@ async function applyHeadShift(tx: Prisma.TransactionClient, shiftId: string, dat
 // POST /api/shifts — assign a shift
 shiftsRouter.post('/', requireRole([...MANAGERS]), async (req, res) => {
   const b = shiftBody.parse(req.body);
-  const staff = await prisma.user.findUnique({ where: { id: b.staffId }, select: { isActive: true } });
+  const staff = await prisma.user.findUnique({ where: { id: b.staffId }, select: { isActive: true, role: true } });
   if (!staff?.isActive) throw new HttpError(400, 'Unknown or inactive staff member');
+  if (staff.role === 'CASHIER') throw new HttpError(400, POS_ACCOUNT_MESSAGE);
   const existing = await prisma.shift.findFirst({ where: { staffId: b.staffId, shiftDate: shiftDateValue(b.date) } });
   if (existing) throw new HttpError(409, 'This person already has a shift on that day');
 
@@ -292,6 +298,11 @@ shiftsRouter.patch('/:id', requireRole([...MANAGERS]), async (req, res) => {
   const staffId = b.staffId ?? current.staffId;
   if (current.attendanceLog && (b.date || b.staffId)) {
     throw new HttpError(409, 'Cannot move or reassign a shift that already has a clock-in');
+  }
+  if (b.staffId && b.staffId !== current.staffId) {
+    const target = await prisma.user.findUnique({ where: { id: b.staffId }, select: { isActive: true, role: true } });
+    if (!target?.isActive) throw new HttpError(400, 'Unknown or inactive staff member');
+    if (target.role === 'CASHIER') throw new HttpError(400, POS_ACCOUNT_MESSAGE);
   }
   if (b.date || b.staffId) {
     const clash = await prisma.shift.findFirst({ where: { staffId, shiftDate: shiftDateValue(date), id: { not: id } } });
@@ -333,7 +344,7 @@ shiftsRouter.get('/payroll.csv', requireRole([...MANAGERS]), async (req, res) =>
   if (q.to < q.from) throw new HttpError(400, '"to" must not be before "from"');
 
   const shifts = await prisma.shift.findMany({
-    where: { shiftDate: { gte: shiftDateValue(q.from), lte: shiftDateValue(q.to) } },
+    where: { shiftDate: { gte: shiftDateValue(q.from), lte: shiftDateValue(q.to) }, ...NOT_POS_ACCOUNT },
     include: shiftInclude,
     orderBy: [{ shiftDate: 'asc' }, { staff: { displayName: 'asc' } }],
   });
