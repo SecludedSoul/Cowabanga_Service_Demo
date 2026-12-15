@@ -215,6 +215,10 @@ export interface AdminBatch {
 
 export interface DashboardSummary {
   generatedAt: string;
+  /** The Bangkok day shown, 'YYYY-MM-DD'. */
+  viewDate: string;
+  /** false = a past day (read-only history: no live refresh, no stock alerts, no Void). */
+  isToday: boolean;
   kpis: {
     salesToday: number;
     paidOrders: number;
