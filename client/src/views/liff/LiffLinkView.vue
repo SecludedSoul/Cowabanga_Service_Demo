@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import { api, ApiError } from '@/lib/api';
 import { homeFor } from '@/router';
-import { LIFF_MOCK, useAuthStore } from '@/stores/auth';
+import { LIFF_MOCK, LinkStepError, useAuthStore } from '@/stores/auth';
 
 /**
  * Opened from the invite link an admin sends to a staff member (Admin > Staff & LINE > Invite).
@@ -20,6 +20,7 @@ const who = ref<{ displayName: string; role: string } | null>(null);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
+const info = ref('');
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server');
 
@@ -41,13 +42,22 @@ onMounted(async () => {
 async function link() {
   busy.value = true;
   error.value = '';
+  info.value = '';
   try {
-    const done = await auth.linkLine(token.value);
-    if (done && auth.user) await router.replace(homeFor(auth.user.role));
+    const result = await auth.linkLine(token.value);
+    if (result === 'redirecting') {
+      // Keep the button locked and say what is happening: the page is about to leave for the LINE sign-in.
+      info.value = 'Opening the LINE sign-in… When you come back to this page, tap the button once more.';
+      return;
+    }
+    if (auth.user) await router.replace(homeFor(auth.user.role));
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not link your LINE account. Please try again.';
+    console.error('LINE link failed', e);
+    if (e instanceof ApiError) error.value = `${e.message} (code ${e.status})`;
+    else if (e instanceof LinkStepError) error.value = e.message;
+    else error.value = `Could not link your LINE account (${e instanceof Error ? e.message : 'unknown error'}). Please try again, or tell your admin.`;
   } finally {
-    busy.value = false;
+    if (!info.value) busy.value = false;
   }
 }
 </script>
@@ -69,7 +79,8 @@ async function link() {
           <p class="font-body text-body-sm text-dark-on-surface-variant">Tap the button to link this LINE account to your Cowabunga staff account. You will get new-order alerts here and be signed in automatically next time.</p>
         </div>
         <p v-if="LIFF_MOCK" class="font-body text-body-sm text-warning text-center">Demo mode: no real LINE account is used.</p>
-        <p v-if="error" role="alert" class="text-danger font-label text-label-md text-center">{{ error }}</p>
+        <p v-if="error" role="alert" class="text-danger font-label text-label-md text-center break-words">{{ error }}</p>
+        <p v-if="info" role="status" class="text-brand-yellow font-label text-label-md text-center">{{ info }}</p>
         <button type="button" :disabled="busy" class="min-h-[52px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md uppercase disabled:opacity-60" @click="link">
           {{ busy ? 'Linking…' : `Yes, this is me: link my LINE` }}
         </button>
