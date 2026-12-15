@@ -13,13 +13,17 @@ type LiffSdk = (typeof import('@line/liff'))['default'];
 
 // One LIFF start per page: calling init() again on the same page can fail, and the sign-in return code must be read exactly once.
 let liffStart: Promise<LiffSdk> | null = null;
+/** The last error LIFF gave when starting (kept so a later message can still show it; a second start usually hides the real reason). */
+let lastStartError = '';
 function startLiff(): Promise<LiffSdk> {
   liffStart ??= (async () => {
     const liff = (await import('@line/liff')).default;
     try {
       await liff.init({ liffId: import.meta.env.VITE_LINE_LIFF_ID ?? '' });
     } catch (e) {
-      throw new LinkStepError('start', `LINE could not start the app (${e instanceof Error ? e.message : 'unknown error'}). Close this page and open the invite link again from your LINE chat.`);
+      lastStartError = e instanceof Error ? `${(e as { code?: string }).code ? `${(e as { code?: string }).code}: ` : ''}${e.message}` : 'unknown error';
+      console.error('LIFF start failed', e);
+      throw new LinkStepError('start', `LINE could not start the app (${lastStartError}). Close this page and open the invite link again from your LINE chat.`);
     }
     return liff;
   })();
@@ -32,7 +36,10 @@ function startLiff(): Promise<LiffSdk> {
 /** A short technical line for the person to read out to the admin (no tokens, nothing secret). */
 function liffDetails(liff: LiffSdk): string {
   try {
-    return ` [in LINE app: ${liff.isInClient() ? 'yes' : 'no'}, signed in: ${liff.isLoggedIn() ? 'yes' : 'no'}, ${liff.getOS() ?? 'unknown OS'}, LIFF ${liff.getVersion()}]`;
+    const earlier = lastStartError ? `, earlier LINE error: ${lastStartError}` : '';
+    // Only the NAMES of the address parameters (never their values): did LINE send a sign-in code back, or an error?
+    const names = [...new Set([...new URLSearchParams(window.location.search).keys()])].join(' ') || 'none';
+    return ` [in LINE app: ${liff.isInClient() ? 'yes' : 'no'}, signed in: ${liff.isLoggedIn() ? 'yes' : 'no'}, ${liff.getOS() ?? 'unknown OS'}, LIFF ${liff.getVersion()}, address has: ${names}${earlier}]`;
   } catch {
     return '';
   }

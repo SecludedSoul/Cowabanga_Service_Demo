@@ -22,6 +22,8 @@ const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
 const info = ref('');
+// The message from starting LINE when the page opened (for example after coming back from the LINE sign-in). Kept on screen: the next tap must not wipe it.
+const startError = ref('');
 // A phone browser that is not the LINE app: the link must be opened inside LINE (see isMobileOutsideLine)
 const outsideLine = ref(false);
 const openInLine = computed(() => lineAppUrl(`/liff/link?token=${encodeURIComponent(token.value)}`));
@@ -63,7 +65,7 @@ onMounted(async () => {
     const { returnedSignedIn } = await auth.prepareLiff(token.value);
     if (returnedSignedIn) await link();
   } catch (e) {
-    error.value = e instanceof LinkStepError ? e.message : message(e);
+    startError.value = e instanceof LinkStepError ? e.message : message(e);
   }
 });
 
@@ -113,6 +115,7 @@ async function link() {
           <p class="font-body text-body-sm text-dark-on-surface-variant">If it does not open, go back to your LINE chat and tap the invite link there. If your phone keeps opening links in a browser, change LINE's setting for opening links to LINE's own browser.</p>
         </div>
         <p v-if="error" role="alert" class="text-danger font-label text-label-md text-center break-words">{{ error }}</p>
+        <p v-if="startError" role="alert" class="text-danger font-label text-label-md text-center break-words">{{ startError }}</p>
         <p v-if="info" role="status" class="text-brand-yellow font-label text-label-md text-center">{{ info }}</p>
         <button v-if="!outsideLine" type="button" :disabled="busy" class="min-h-[52px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md uppercase disabled:opacity-60" @click="link">
           {{ busy ? 'Linking…' : `Yes, this is me: link my LINE` }}
