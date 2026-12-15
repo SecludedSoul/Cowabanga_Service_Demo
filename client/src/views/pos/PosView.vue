@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '@/components/BrandLogo.vue';
 import MenuCard from '@/components/MenuCard.vue';
@@ -97,6 +97,13 @@ const cashFor = ref<{ total: number; title: string; confirmLabel: string; done: 
 const changeNote = (change: number) => (change > 0 ? ` · Change ${formatTHBLong(change)}` : '');
 
 // Delivery needs to know which platform the order came from.
+const platformGroup = ref<HTMLElement | null>(null);
+// On a short screen the cart scrolls: bring the platform buttons into view as soon as Delivery is tapped.
+watch(() => cart.paymentMethod, async (m) => {
+  if (m !== 'DELIVERY') return;
+  await nextTick();
+  platformGroup.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 const needsPlatform = computed(() => cart.paymentMethod === 'DELIVERY' && !cart.deliveryPlatform);
 
 function startSend() {
@@ -314,7 +321,9 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- Cart -->
-      <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-md md:min-h-0 md:overflow-y-auto overscroll-contain">
+      <aside aria-label="Current Order Cart" class="bg-dark-surface-container-low p-gutter-lg flex flex-col justify-between gap-gutter-md md:min-h-0 md:overflow-hidden overscroll-contain">
+        <!-- Scrolls on a short screen; the send button below it never moves -->
+        <div class="flex flex-col justify-between gap-gutter-md flex-1 min-h-0 md:overflow-y-auto overscroll-contain">
         <div class="flex flex-col gap-gutter-md min-h-[160px] flex-1">
           <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant shrink-0">
             <div class="flex flex-col">
@@ -382,25 +391,38 @@ onBeforeUnmount(() => {
                 {{ m.label }}
               </button>
             </div>
-            <div v-if="cart.paymentMethod === 'DELIVERY'" class="flex flex-col gap-gutter-xs" role="group" aria-label="Delivery platform">
-              <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Delivery platform</span>
+            <div v-if="cart.paymentMethod === 'DELIVERY'" ref="platformGroup" class="flex flex-col gap-gutter-xs" role="group" aria-label="Delivery platform">
               <div class="grid grid-cols-3 gap-gutter-xs">
                 <button
                   v-for="p in DELIVERY_PLATFORMS"
                   :key="p.code"
                   type="button"
                   :aria-pressed="cart.deliveryPlatform === p.code"
-                  class="min-h-[48px] px-gutter-xs rounded-full bg-dark-surface-container border font-label text-label-md transition-colors"
-                  :class="cart.deliveryPlatform === p.code ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant hover:border-brand-yellow'"
+                  class="min-h-[44px] px-gutter-xs rounded-full bg-dark-surface-container border font-label text-label-md transition-colors"
+                  :class="cart.deliveryPlatform === p.code ? 'border-brand-yellow text-brand-yellow' : needsPlatform ? 'border-warning hover:border-brand-yellow' : 'border-dark-outline-variant hover:border-brand-yellow'"
                   @click="cart.deliveryPlatform = p.code"
                 >
                   {{ p.label }}
                 </button>
               </div>
-              <p v-if="needsPlatform" class="font-body text-body-sm text-warning">Choose where this order came from.</p>
+              <p v-if="needsPlatform" class="font-body text-body-sm text-warning">Delivery platform: choose where this order came from.</p>
             </div>
           </div>
 
+        </div>
+      </div>
+
+        <!-- Pinned under the scrolling cart: the result message and the send button are always in view -->
+        <div class="shrink-0 pt-gutter-sm border-t border-dark-outline-variant flex flex-col gap-gutter-sm">
+          <div
+            v-if="toast"
+            role="status"
+            class="p-gutter-sm rounded-lg flex items-center justify-center gap-gutter-xs text-center font-label text-label-md"
+            :class="{ 'bg-success text-on-success': toast.kind === 'success', 'bg-warning text-on-warning': toast.kind === 'warning', 'bg-danger text-on-danger': toast.kind === 'error' }"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">{{ toast.kind === 'success' ? 'check_circle' : 'warning' }}</span>
+            {{ toast.text }}
+          </div>
           <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
@@ -411,16 +433,6 @@ onBeforeUnmount(() => {
             <span class="material-symbols-outlined" aria-hidden="true">skillet</span>
             {{ cart.submitting ? 'Sending…' : counterOnly ? 'Place Order (no kitchen)' : 'Send Order to Kitchen' }}
           </button>
-
-          <div
-            v-if="toast"
-            role="status"
-            class="p-gutter-sm rounded-lg flex items-center justify-center gap-gutter-xs text-center font-label text-label-md"
-            :class="{ 'bg-success text-on-success': toast.kind === 'success', 'bg-warning text-on-warning': toast.kind === 'warning', 'bg-danger text-on-danger': toast.kind === 'error' }"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">{{ toast.kind === 'success' ? 'check_circle' : 'warning' }}</span>
-            {{ toast.text }}
-          </div>
         </div>
       </aside>
     </main>

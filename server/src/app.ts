@@ -37,10 +37,15 @@ export function createApp() {
   if (env.isProduction) {
     const clientDist = path.resolve(__dirname, '../../client/dist');
     if (fs.existsSync(clientDist)) {
+      // The page and its version stamp are never cached, so every open or reload gets the newest bundle names.
+      // (The hashed files under /assets change name with every build, so caching them for an hour is safe.)
+      app.get('/version.json', (_req, res) => {
+        res.set('Cache-Control', 'no-store').sendFile(path.join(clientDist, 'version.json'));
+      });
       app.use(express.static(clientDist, { index: false, maxAge: '1h' }));
       // Vue Router history mode: every non-/api GET falls back to index.html
       app.get(/^(?!\/api\/).*/, (_req, res) => {
-        res.sendFile(path.join(clientDist, 'index.html'));
+        res.set('Cache-Control', 'no-cache').sendFile(path.join(clientDist, 'index.html'));
       });
     } else {
       console.warn(`client/dist not found at ${clientDist}; run "npm run build" first.`);
