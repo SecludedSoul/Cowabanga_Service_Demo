@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { bangkokDayRange } from '../lib/time';
 import { requireRole, verifyToken } from '../middleware/auth';
 import {
+  addToBill,
   advanceKitchenStatus,
   completeOrder,
   createOrder,
@@ -78,6 +79,14 @@ ordersRouter.post('/', requireRole([...COUNTER]), async (req, res) => {
   res.status(201).json(result);
 });
 
+// POST /api/orders/:id/add  { items } — the customer of an unpaid Pay Later bill orders more. The new items become their own
+// order (own kitchen ticket with only the new items, own stock deduction) on the same bill, paid together with it.
+ordersRouter.post('/:id/add', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { items } = z.object({ items: createSchema.shape.items }).parse(req.body);
+  res.status(201).json(await addToBill(id, items, req.user!.id));
+});
+
 // POST /api/orders/:id/accept  NEW -> PREPARING
 ordersRouter.post('/:id/accept', requireRole([...KITCHEN]), async (req, res) => {
   const { id } = idParam.parse(req.params);
@@ -90,13 +99,14 @@ ordersRouter.post('/:id/ready', requireRole([...KITCHEN]), async (req, res) => {
   res.json({ order: await advanceKitchenStatus(id, 'READY', req.user!.id) });
 });
 
-// POST /api/orders/:id/pay  { paymentMethod } — settle a Pay Later order
+// POST /api/orders/:id/pay  { paymentMethod } — settle a Pay Later bill: every unpaid order of the bill is paid at once.
+// Answer: { order (the one asked for), orders (every order that was paid) }.
 ordersRouter.post('/:id/pay', requireRole([...COUNTER]), async (req, res) => {
   const { id } = idParam.parse(req.params);
   const { paymentMethod: method, deliveryPlatform: platform, deliveryTotal: total, externalOrderRef: ref } = z
     .object({ paymentMethod, deliveryPlatform, deliveryTotal, externalOrderRef })
     .parse(req.body);
-  res.json({ order: await markPaid(id, method, platform, { deliveryTotal: total, externalOrderRef: ref }) });
+  res.json(await markPaid(id, method, platform, { deliveryTotal: total, externalOrderRef: ref }));
 });
 
 // POST /api/orders/:id/complete  READY -> COMPLETED (paid or unpaid)

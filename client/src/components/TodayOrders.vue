@@ -76,6 +76,7 @@ async function submitVoid(reason: string, returnStock: boolean) {
           <StatusBadge :tone="o.paymentStatus === 'PAID' ? 'success' : o.paymentStatus === 'VOID' ? 'danger' : 'warning'">{{ o.paymentStatus }}</StatusBadge>
         </div>
       </div>
+      <p v-if="o.billOrderNumber" class="-mt-gutter-xs font-label text-label-md text-brand-yellow">+ Added to bill #{{ o.billOrderNumber }}</p>
       <ul class="text-body-md text-dark-on-surface-variant">
         <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
           {{ g.item.quantity }}× {{ g.item.name }}

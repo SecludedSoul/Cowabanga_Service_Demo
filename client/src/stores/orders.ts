@@ -132,9 +132,11 @@ export const useOrdersStore = defineStore('orders', () => {
   async function returnToKitchen(id: string, note = '') {
     upsert((await api<{ order: Order }>(`/orders/${id}/reject/return`, { method: 'POST', body: { note: note.trim() || null } })).order);
   }
+  /** Settle a Pay Later bill: the server pays every unpaid order of the bill (items added later included). */
   async function pay(id: string, paymentMethod: PaymentMethod, deliveryPlatform?: string | null, delivery?: { total: number | null; ref: string }) {
     const extra = paymentMethod === 'DELIVERY' ? { deliveryPlatform, deliveryTotal: delivery?.total ?? null, externalOrderRef: delivery?.ref.trim() ? delivery.ref.trim() : null } : {};
-    upsert((await api<{ order: Order }>(`/orders/${id}/pay`, { body: { paymentMethod, ...extra } })).order);
+    const res = await api<{ order: Order; orders: Order[] }>(`/orders/${id}/pay`, { body: { paymentMethod, ...extra } });
+    (res.orders?.length ? res.orders : [res.order]).forEach((o) => upsert(o));
   }
 
   return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, reject, confirmReject, returnToKitchen, pay };

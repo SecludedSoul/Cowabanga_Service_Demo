@@ -47,7 +47,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 
 ## After each deploy
 
-Check the Railway deploy log shows `Applying migration` for any new migration (latest: `20261215100000_add_delivery_ref_and_item_note`, two nullable columns) and open `/version.json` on the site: its suffix is the commit that is live.
+Check the Railway deploy log shows `Applying migration` for any new migration (latest: `20261218100000_add_bill_order_link`, one nullable column `orders.bill_order_id` with an index and a self foreign key) and open `/version.json` on the site: its suffix is the commit that is live.
 
 Screens that stayed open (a tablet on the POS or the kitchen page) keep running the old version. Each build writes `dist/version.json`; open pages check it every minute and show a yellow **"A new version is ready. Update now"** banner. Tap it (when no order is half made) to load the new version. `index.html` and `version.json` are never cached; the hashed files under `/assets` are cached for an hour, which is safe because their names change with every build.
 

@@ -241,6 +241,10 @@ model Order {
   // Sub-data of DELIVERY: the order code shown in the delivery app (letters and digits, e.g. GF-4821). Optional, NULL for other methods.
   // For a Delivery order total_amount is the price the cashier typed from the app (after the app's promos), subtotal stays the menu price.
   externalOrderRef String? @map("external_order_ref")
+  // "Add to bill": items ordered later for an unpaid Pay Later bill are their own order (own kitchen ticket, stock and
+  // reject flow) that points at the bill's first order here. The bill is paid in one go: paying it pays every order in it.
+  // NULL for a normal order and for the first order of a bill.
+  billOrderId          String?       @map("bill_order_id")
   subtotal             Decimal       @db.Decimal(10, 2)
   totalAmount          Decimal       @map("total_amount") @db.Decimal(10, 2)
   cashierId            String        @map("cashier_id")
@@ -268,10 +272,13 @@ model Order {
   voidedBy          User?              @relation("OrderVoidedBy", fields: [voidedById], references: [id])
   rejectedBy        User?              @relation("OrderRejectedBy", fields: [rejectedById], references: [id])
   rejectConfirmedBy User?              @relation("OrderRejectConfirmedBy", fields: [rejectConfirmedById], references: [id])
+  billOrder         Order?             @relation("BillAdditions", fields: [billOrderId], references: [id], onDelete: Restrict)
+  billAdditions     Order[]            @relation("BillAdditions")
   items             OrderItem[]
   stockTransactions StockTransaction[]
 
   @@index([createdAt])
+  @@index([billOrderId])
   @@index([orderStatus])
   @@index([paymentStatus])
   @@map("orders")
