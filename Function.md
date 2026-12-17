@@ -1,7 +1,7 @@
 # Function.md: what the system can do today
 
 Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` and deployed on Railway unless marked otherwise.
-*Last updated: 2026-12-14.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
+*Last updated: 2026-12-18.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
 
 ## 1. Who can use what
 
@@ -141,6 +141,8 @@ Every create / update / delete here writes an audit log entry.
 
 ## 10. Not built yet (planned)
 
+- **Receipt printing (next).** A receipt page for the whole bill plus a way to send it to a printer (browser print / AirPrint, or a cloud-polling printer such as Star CloudPRNT or Epson Server Direct Print). Waiting on the printer model, paper width, automatic vs button printing, and VAT / receipt type (see `Claude.md`, Roadmap).
+
 - Multi-duty shifts. (Staff sign-in through a LINE Login channel + LIFF app is live since 2026-12-15, see `DEPLOY.md`; account linking by invite link works.) The kitchen LINE message (section 3) is **paused** (`LINE_KITCHEN_PUSH`, free plan limit); it comes back with the LINE Official Account project (`docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
 - Packaging (boxes) auto-deducted per order and size.
@@ -149,4 +151,4 @@ Every create / update / delete here writes an audit log entry.
 
 ## 11. Out of scope
 
-Delivery-platform integrations (automatic orders from Grab / LINE MAN / ShopeeFood, commission or fee tracking; only the platform name is recorded by hand), receipt OCR, customer-facing order tracking or marketing broadcasts, tax invoices / accounting, thermal printer drivers. Not tested with real LINE LIFF or on physical devices yet; there are no automated tests.
+Delivery-platform integrations (automatic orders from Grab / LINE MAN / ShopeeFood, commission or fee tracking; only the platform name is recorded by hand), receipt OCR, customer-facing order tracking or marketing broadcasts, full tax invoices / accounting, custom low-level printer drivers (receipt printing itself is planned, see section 10). LINE LIFF sign-in and invite linking have been tried with real LINE on a computer, and the POS is used on a real iPad; other flows have not been walked through on physical devices. There are no automated tests.
