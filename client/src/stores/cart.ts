@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api } from '@/lib/api';
 import { SIZE_LABEL } from '@/lib/types';
 import { parseAppPrice } from '@/lib/deliveryPlatforms';
@@ -38,7 +38,12 @@ let lineSeq = 0;
 
 export const useCartStore = defineStore('cart', () => {
   const lines = ref<CartLine[]>([]);
-  const payNow = ref(true);
+  /**
+   * Pay Later is the default (user decision 2026-12-18): most customers pay when they leave. A Pay Later order has no
+   * payment method to choose here; it is chosen at "Mark paid" in the Orders drawer. Until then the order carries CASH as
+   * a placeholder (the column is required); reports only count PAID orders, by the method they were paid with.
+   */
+  const payNow = ref(false);
   const paymentMethod = ref<PaymentMethod>('CASH');
   /** Which delivery platform, when paymentMethod is DELIVERY (Grab / LINE MAN / ShopeeFood). Required then. */
   const deliveryPlatform = ref<string | null>(null);
@@ -51,6 +56,15 @@ export const useCartStore = defineStore('cart', () => {
    * payment choices: the items become their own kitchen ticket on that bill, paid together with it.
    */
   const targetBill = ref<{ id: string; orderNumber: string } | null>(null);
+
+  // Pay Later: no method yet, so clear any Delivery choice (platform, app price, code) left from Pay Now.
+  watch(payNow, (now) => {
+    if (now) return;
+    paymentMethod.value = 'CASH';
+    deliveryPlatform.value = null;
+    deliveryTotal.value = '';
+    deliveryRef.value = '';
+  });
 
   const itemCount = computed(() => lines.value.reduce((n, l) => n + l.quantity, 0));
   // Display only: the server re-prices every line from the database.
@@ -135,7 +149,7 @@ export const useCartStore = defineStore('cart', () => {
 
   function clear() {
     lines.value = [];
-    payNow.value = true;
+    payNow.value = false;
     paymentMethod.value = 'CASH';
     deliveryPlatform.value = null;
     deliveryTotal.value = '';
