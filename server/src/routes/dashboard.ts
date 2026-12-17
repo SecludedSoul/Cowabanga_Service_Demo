@@ -234,7 +234,8 @@ async function orderRows(start: Date, end: Date, withDate: boolean) {
     hhmm.format(o.createdAt),
     o.cashier.displayName,
     o.items.map((i) => `${i.quantity}x ${i.menuNameSnapshot}${i.note ? ` [${i.note}]` : ''}`).join('; '),
-    o.paymentMethod,
+    // An unpaid Pay Later order has no method yet (the POS stores CASH as a placeholder until "Mark paid").
+    o.paymentStatus === 'UNPAID' && o.paymentMethod !== 'DELIVERY' ? 'PAY LATER' : o.paymentMethod,
     o.paymentStatus,
     o.orderStatus,
     o.totalAmount.toFixed(2),

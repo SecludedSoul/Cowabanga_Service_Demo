@@ -18,7 +18,7 @@ import { ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
 import { HALF_HALF_SIZES } from '@/lib/types';
-import { DELIVERY_PLATFORMS, methodLabel, parseAppPrice, validOrderRef } from '@/lib/deliveryPlatforms';
+import { DELIVERY_PLATFORMS, orderMethodLabel, parseAppPrice, validOrderRef } from '@/lib/deliveryPlatforms';
 import type { MenuCategory, MenuItem, Order, PaymentMethod } from '@/lib/types';
 import type { LineOptions } from '@/stores/cart';
 import { useAuthStore } from '@/stores/auth';
@@ -524,7 +524,7 @@ onBeforeUnmount(() => {
           <!-- Adding to a bill: no payment choices here, the items are paid later together with the bill -->
           <p v-if="cart.targetBill" class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-body text-body-md">
             <span class="material-symbols-outlined align-middle mr-gutter-xs text-brand-yellow" aria-hidden="true">receipt_long</span>
-            Pay Later<template v-if="targetBillNow"> · {{ methodLabel(targetBillNow.head.paymentMethod, null) }}</template>: these items get their own kitchen ticket and are paid together with bill #{{ cart.targetBill.orderNumber }} (Orders &rsaquo; Mark paid).
+            Pay Later: these items get their own kitchen ticket and are paid together with bill #{{ cart.targetBill.orderNumber }} (Orders &rsaquo; Mark paid).
           </p>
 
           <div v-if="!cart.targetBill" class="flex flex-col gap-gutter-xs">
@@ -533,9 +533,11 @@ onBeforeUnmount(() => {
               <button type="button" class="min-h-[48px] rounded-full font-label text-label-lg transition-colors" :class="cart.payNow ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="cart.payNow = true">Pay Now</button>
               <button type="button" class="min-h-[48px] rounded-full font-label text-label-lg transition-colors" :class="!cart.payNow ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="cart.payNow = false">Pay Later</button>
             </div>
+            <p v-if="!cart.payNow" class="font-body text-body-sm text-dark-on-surface-variant">The payment method is chosen when the bill is paid (Orders &rsaquo; Mark paid). Delivery app orders: choose Pay Now.</p>
           </div>
 
-          <div v-if="!cart.targetBill" class="flex flex-col gap-gutter-xs">
+          <!-- Payment method only when paying now: a Pay Later bill picks its method at "Mark paid" -->
+          <div v-if="!cart.targetBill && cart.payNow" class="flex flex-col gap-gutter-xs">
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment method</span>
             <div class="grid grid-cols-2 gap-gutter-sm">
               <button
@@ -675,7 +677,7 @@ onBeforeUnmount(() => {
             </section>
 
             <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(b.head.paymentMethod, b.head.deliveryPlatform) }}<template v-if="b.head.externalOrderRef"> · {{ b.head.externalOrderRef }}</template></span>
+              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ orderMethodLabel(b.head) }}<template v-if="b.head.externalOrderRef"> · {{ b.head.externalOrderRef }}</template></span>
               <span class="flex items-baseline gap-gutter-xs">
                 <span v-if="b.members.length > 1" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Bill total</span>
                 <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(billTotal(b)) }}</span>
