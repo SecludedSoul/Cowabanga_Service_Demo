@@ -46,6 +46,11 @@ export const useCartStore = defineStore('cart', () => {
   const deliveryTotal = ref('');
   const deliveryRef = ref('');
   const submitting = ref(false);
+  /**
+   * "Add to bill": set while the cashier adds items to an unpaid Pay Later bill (its first order). The cart then has no
+   * payment choices: the items become their own kitchen ticket on that bill, paid together with it.
+   */
+  const targetBill = ref<{ id: string; orderNumber: string } | null>(null);
 
   const itemCount = computed(() => lines.value.reduce((n, l) => n + l.quantity, 0));
   // Display only: the server re-prices every line from the database.
@@ -135,21 +140,40 @@ export const useCartStore = defineStore('cart', () => {
     deliveryPlatform.value = null;
     deliveryTotal.value = '';
     deliveryRef.value = '';
+    targetBill.value = null;
   }
+
+  /** Start adding items to an unpaid bill. Lines already in the cart stay (the cashier may have started typing them). */
+  function addTo(bill: { id: string; orderNumber: string }) {
+    targetBill.value = { id: bill.id, orderNumber: bill.orderNumber };
+  }
+  /** Back to a normal new order (the lines stay). */
+  function cancelAddTo() {
+    targetBill.value = null;
+  }
+
+  const itemsBody = () =>
+    lines.value.map((l) => ({
+      menuItemId: l.menu.id,
+      quantity: l.quantity,
+      ...(l.size ? { size: l.size } : {}),
+      ...(l.halves ? { halves: [l.halves[0].id, l.halves[1].id] } : {}),
+      ...(l.addOnIds.length ? { addOns: l.addOnIds } : {}),
+      ...(l.note.trim() ? { note: l.note.trim() } : {}),
+    }));
 
   async function submit(): Promise<{ order: Order; stockWarnings: StockWarning[] }> {
     submitting.value = true;
     try {
+      if (targetBill.value) {
+        // Payment method and status come from the bill on the server.
+        const added = await api<{ order: Order; stockWarnings: StockWarning[] }>(`/orders/${targetBill.value.id}/add`, { body: { items: itemsBody() } });
+        clear();
+        return added;
+      }
       const result = await api<{ order: Order; stockWarnings: StockWarning[] }>('/orders', {
         body: {
-          items: lines.value.map((l) => ({
-            menuItemId: l.menu.id,
-            quantity: l.quantity,
-            ...(l.size ? { size: l.size } : {}),
-            ...(l.halves ? { halves: [l.halves[0].id, l.halves[1].id] } : {}),
-            ...(l.addOnIds.length ? { addOns: l.addOnIds } : {}),
-            ...(l.note.trim() ? { note: l.note.trim() } : {}),
-          })),
+          items: itemsBody(),
           paymentMethod: paymentMethod.value,
           ...(paymentMethod.value === 'DELIVERY'
             ? { deliveryPlatform: deliveryPlatform.value, deliveryTotal: appTotal.value, ...(deliveryRef.value.trim() ? { externalOrderRef: deliveryRef.value.trim() } : {}) }
@@ -164,5 +188,5 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  return { lines, payNow, paymentMethod, deliveryPlatform, deliveryTotal, deliveryRef, submitting, itemCount, total, appTotal, chargeTotal, add, change, setNote, unavailableKeys, reprice, clear, submit };
+  return { lines, payNow, paymentMethod, deliveryPlatform, deliveryTotal, deliveryRef, submitting, targetBill, itemCount, total, appTotal, chargeTotal, add, change, setNote, unavailableKeys, reprice, clear, addTo, cancelAddTo, submit };
 });

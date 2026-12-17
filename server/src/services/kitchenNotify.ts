@@ -74,7 +74,11 @@ function deliveryLine(order: OrderDto): string[] {
 export function buildKitchenMessage(orders: OrderDto[], fallback: boolean): string {
   const head =
     orders.length === 1
-      ? [`New order ${orders[0].orderNumber}`, ...deliveryLine(orders[0]), ...kitchenLines(orders[0])]
+      ? [
+          `New order ${orders[0].orderNumber}${orders[0].billOrderNumber ? ` (added to bill ${orders[0].billOrderNumber})` : ''}`,
+          ...deliveryLine(orders[0]),
+          ...kitchenLines(orders[0]),
+        ]
       : [
           `${orders.length} new orders: ${orders.slice(0, MAX_LINES).map((o) => o.orderNumber).join(', ')}${orders.length > MAX_LINES ? ` +${orders.length - MAX_LINES} more` : ''}`,
         ];

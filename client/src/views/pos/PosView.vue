@@ -109,7 +109,8 @@ const needsPlatform = computed(() => cart.paymentMethod === 'DELIVERY' && !cart.
 // A Delivery order is charged what the delivery app shows, so the cashier must type that price (and may add the app's order code).
 const needsAppPrice = computed(() => cart.paymentMethod === 'DELIVERY' && cart.appTotal === null);
 const badRef = computed(() => !validOrderRef(cart.deliveryRef));
-const deliveryIncomplete = computed(() => needsPlatform.value || needsAppPrice.value || (cart.paymentMethod === 'DELIVERY' && badRef.value));
+// While adding to a bill the cart has no payment choices (the bill's own are used), so Delivery fields do not apply.
+const deliveryIncomplete = computed(() => !cart.targetBill && (needsPlatform.value || needsAppPrice.value || (cart.paymentMethod === 'DELIVERY' && badRef.value)));
 const deliveryHint = computed(() =>
   needsPlatform.value ? 'Choose where this order came from.' : needsAppPrice.value ? 'Type the order price shown in the delivery app.' : badRef.value ? 'The app order code can only use letters, numbers and - _ #.' : '',
 );
@@ -117,8 +118,10 @@ const deliveryHint = computed(() =>
 const noteOpen = ref<Record<string, boolean>>({});
 
 function startSend() {
-  if (!cart.lines.length || cart.submitting || deliveryIncomplete.value || goneLines.value.size) return;
-  if (cart.payNow && cart.paymentMethod === 'CASH') {
+  if (!cart.lines.length || cart.submitting || deliveryIncomplete.value || goneLines.value.size || targetProblem.value) return;
+  if (cart.targetBill) {
+    void sendToKitchen(); // added items are paid later, together with the bill
+  } else if (cart.payNow && cart.paymentMethod === 'CASH') {
     cashFor.value = { total: cart.total, title: 'Take cash', confirmLabel: 'Received · Send to Kitchen', done: (change) => sendToKitchen(change) };
   } else {
     void sendToKitchen();
@@ -137,11 +140,14 @@ async function sendToKitchen(change = 0) {
   if (!cart.lines.length || cart.submitting) return;
   try {
     const { order, stockWarnings } = await cart.submit();
+    const what = order.billOrderNumber
+      ? `${order.orderNumber} added to bill #${order.billOrderNumber}${order.needsKitchen ? ' and sent to the kitchen' : ' (no kitchen needed)'}`
+      : `${order.orderNumber} ${order.needsKitchen ? 'sent to Kitchen Display' : 'is Ready (no kitchen needed)'}`;
     if (stockWarnings.length) {
       const names = stockWarnings.map((w) => w.ingredientName).join(', ');
-      showToast('warning', `${order.orderNumber} sent. Stock records short on: ${names}${changeNote(change)}`, 8000);
+      showToast('warning', `${what}. Stock records short on: ${names}${changeNote(change)}`, 8000);
     } else {
-      showToast('success', `${order.orderNumber} ${order.needsKitchen ? 'sent to Kitchen Display' : 'is Ready (no kitchen needed)'}${changeNote(change)}`, change > 0 ? 8000 : 3500);
+      showToast('success', `${what}${changeNote(change)}`, change > 0 || order.billOrderNumber ? 6000 : 3500);
     }
   } catch (e) {
     showToast('error', errorText(e), 5000);
@@ -164,6 +170,49 @@ async function run(order: Order, fn: () => Promise<void>) {
     busyOrder.value = null;
   }
 }
+// --- bills: orders added later to an unpaid Pay Later bill ("Add items") point at the bill's first order. The drawer
+// shows them as one bill with one total and one "Mark paid" (the server pays every unpaid order of the bill at once);
+// each order keeps its own kitchen status and hand-over button.
+interface Bill {
+  /** id of the bill's first order (also when that order is no longer active, e.g. voided) */
+  key: string;
+  members: Order[];
+  /** first active order of the bill: carries the payment choices and is the id sent to the server */
+  head: Order;
+}
+const bills = computed<Bill[]>(() => {
+  const groups = new Map<string, Order[]>();
+  for (const o of orders.byAge) {
+    const key = o.billOrderId ?? o.id;
+    const g = groups.get(key);
+    if (g) g.push(o);
+    else groups.set(key, [o]);
+  }
+  return [...groups.entries()].map(([key, members]) => ({ key, members, head: members[0] }));
+});
+const NOT_PAYABLE = ['CANCELLED', 'REJECT_PENDING', 'REJECTED'];
+const payableOf = (b: Bill) => b.members.filter((o) => o.paymentStatus === 'UNPAID' && !NOT_PAYABLE.includes(o.orderStatus));
+const billTotal = (b: Bill) => b.members.reduce((s, o) => s + o.totalAmount, 0);
+const billNumber = (b: Bill) => b.head.billOrderNumber ?? b.head.orderNumber;
+const waitingReject = (b: Bill) => b.members.some((o) => o.orderStatus === 'REJECT_PENDING');
+// The delivery app has one price per order, so a bill of several orders is settled as Cash / PromptPay / Card.
+const methodsFor = (b: Bill) => (payableOf(b).length > 1 ? methods.filter((m) => m.key !== 'DELIVERY') : methods);
+/** Items can be added to the first order of an unpaid, non-Delivery bill that is not in the reject flow. */
+const canAddTo = (o: Order) => !o.billOrderId && o.paymentStatus === 'UNPAID' && o.paymentMethod !== 'DELIVERY' && !NOT_PAYABLE.includes(o.orderStatus);
+const canAddToBill = (b: Bill) => b.head.id === b.key && canAddTo(b.head);
+function startAddTo(b: Bill) {
+  cart.addTo({ id: b.key, orderNumber: b.head.orderNumber });
+  drawerOpen.value = false;
+  showToast('success', `Adding to bill #${b.head.orderNumber}: tap the extra items, then send them.`, 5000);
+}
+// The bill being added to, from the live order list (it may be paid or voided meanwhile on another screen).
+const targetBillNow = computed(() => (cart.targetBill ? bills.value.find((b) => b.key === cart.targetBill!.id) ?? null : null));
+const targetProblem = computed(() =>
+  cart.targetBill && (!targetBillNow.value || !canAddToBill(targetBillNow.value))
+    ? `Bill #${cart.targetBill.orderNumber} was paid or closed meanwhile: cancel and start a new order.`
+    : '',
+);
+
 const paidWith = (o: Order) => payMethodFor.value[o.id] ?? o.paymentMethod;
 // Platform for an unpaid order settled as Delivery: what the cashier picked here, else what the order already has.
 const platformFor = ref<Record<string, string>>({});
@@ -176,18 +225,23 @@ const appRefText = (o: Order) => appRefFor.value[o.id] ?? o.externalOrderRef ?? 
 const cannotSettle = (o: Order) =>
   paidWith(o) === 'DELIVERY' && (!platformOf(o) || parseAppPrice(appTotalText(o)) === null || !validOrderRef(appRefText(o)));
 const settleLabel = (o: Order) => (!platformOf(o) && paidWith(o) === 'DELIVERY' ? 'Choose the delivery platform' : cannotSettle(o) ? 'Enter the app price' : 'Mark paid');
-const pay = (o: Order, change = 0) =>
-  run(o, async () => {
+const pay = (b: Bill, change = 0) =>
+  run(b.head, async () => {
+    const o = b.head;
     await orders.pay(o.id, paidWith(o), platformOf(o), { total: parseAppPrice(appTotalText(o)), ref: appRefText(o) });
-    if (change > 0) showToast('success', `${o.orderNumber} paid${changeNote(change)}`, 8000);
+    const several = payableOf(b).length > 1;
+    if (change > 0 || several) showToast('success', `${several ? `Bill #${billNumber(b)}` : o.orderNumber} paid${changeNote(change)}`, 8000);
   });
-// Cash settles through the calculator; other methods are marked paid straight away.
-function settle(o: Order) {
-  if (cannotSettle(o)) return;
+// Cash settles through the calculator; other methods are marked paid straight away. A bill is paid whole.
+function settle(b: Bill) {
+  const o = b.head;
+  if (cannotSettle(o) || waitingReject(b)) return;
   if (paidWith(o) === 'CASH') {
-    cashFor.value = { total: o.subtotal, title: `Take cash · ${o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(o, change) };
+    // Cash is charged at menu prices (only Delivery uses another price), for every unpaid order of the bill.
+    const due = payableOf(b).reduce((s, m) => s + m.subtotal, 0);
+    cashFor.value = { total: due, title: `Take cash · ${payableOf(b).length > 1 ? `Bill #${billNumber(b)}` : o.orderNumber}`, confirmLabel: 'Received · Mark paid', done: (change) => pay(b, change) };
   } else {
-    void pay(o);
+    void pay(b);
   }
 }
 const handOver = (o: Order) => run(o, () => orders.complete(o.id));
@@ -382,16 +436,20 @@ onBeforeUnmount(() => {
         <div class="flex flex-col justify-between gap-gutter-md flex-1 min-h-0 md:overflow-y-auto overscroll-contain">
         <div class="flex flex-col gap-gutter-md min-h-[220px] flex-1">
           <div class="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-dark-outline-variant shrink-0">
-            <div class="flex flex-col">
-              <span class="font-label text-label-sm text-brand-yellow uppercase">Current order</span>
-              <h2 class="font-headline text-headline-md uppercase">New order</h2>
+            <div class="flex flex-col min-w-0">
+              <span class="font-label text-label-sm text-brand-yellow uppercase">{{ cart.targetBill ? 'Adding to bill' : 'Current order' }}</span>
+              <h2 class="font-headline text-headline-md uppercase tabular-nums">{{ cart.targetBill ? `#${cart.targetBill.orderNumber}` : 'New order' }}</h2>
             </div>
-            <span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-label text-label-sm tabular-nums">
-              {{ cart.itemCount }} {{ cart.itemCount === 1 ? 'Item' : 'Items' }}
-            </span>
+            <div class="flex items-center gap-gutter-xs shrink-0">
+              <span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-label text-label-sm tabular-nums">
+                {{ cart.itemCount }} {{ cart.itemCount === 1 ? 'Item' : 'Items' }}
+              </span>
+              <button v-if="cart.targetBill" type="button" class="min-h-[44px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow font-label text-label-md" title="Stop adding to this bill (the items stay in the cart)" @click="cart.cancelAddTo()">Cancel</button>
+            </div>
           </div>
+          <p v-if="targetProblem" role="alert" class="p-gutter-sm rounded-lg border border-danger text-danger font-label text-label-md shrink-0">{{ targetProblem }}</p>
 
-          <p v-if="!cart.lines.length" class="text-dark-on-surface-variant font-body text-body-md">Tap a menu card to start an order.</p>
+          <p v-if="!cart.lines.length" class="text-dark-on-surface-variant font-body text-body-md">{{ cart.targetBill ? `Tap the extra items for bill #${cart.targetBill.orderNumber}.` : 'Tap a menu card to start an order.' }}</p>
           <div class="flex flex-col gap-gutter-sm overflow-y-auto min-h-0 flex-1">
             <div
               v-for="l in cart.lines"
@@ -450,12 +508,26 @@ onBeforeUnmount(() => {
         <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant shrink-0">
           <div class="flex flex-col gap-gutter-xs">
             <div class="flex items-center justify-between">
-              <span class="font-title text-title-lg">Total</span>
-              <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.chargeTotal) }}</span>
+              <span class="font-title text-title-lg">{{ cart.targetBill ? 'Extra items' : 'Total' }}</span>
+              <span class="font-headline text-headline-lg text-brand-yellow tabular-nums">{{ formatTHBLong(cart.targetBill ? cart.total : cart.chargeTotal) }}</span>
             </div>
+            <template v-if="cart.targetBill && targetBillNow">
+              <div class="flex items-center justify-between font-body text-body-md text-dark-on-surface-variant tabular-nums">
+                <span>Bill so far</span><span>{{ formatTHBLong(billTotal(targetBillNow)) }}</span>
+              </div>
+              <div class="flex items-center justify-between font-title text-title-md tabular-nums">
+                <span>New bill total</span><span>{{ formatTHBLong(billTotal(targetBillNow) + cart.total) }}</span>
+              </div>
+            </template>
           </div>
 
-          <div class="flex flex-col gap-gutter-xs">
+          <!-- Adding to a bill: no payment choices here, the items are paid later together with the bill -->
+          <p v-if="cart.targetBill" class="p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-body text-body-md">
+            <span class="material-symbols-outlined align-middle mr-gutter-xs text-brand-yellow" aria-hidden="true">receipt_long</span>
+            Pay Later<template v-if="targetBillNow"> · {{ methodLabel(targetBillNow.head.paymentMethod, null) }}</template>: these items get their own kitchen ticket and are paid together with bill #{{ cart.targetBill.orderNumber }} (Orders &rsaquo; Mark paid).
+          </p>
+
+          <div v-if="!cart.targetBill" class="flex flex-col gap-gutter-xs">
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment status</span>
             <div class="grid grid-cols-2 gap-gutter-sm p-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline-variant">
               <button type="button" class="min-h-[48px] rounded-full font-label text-label-lg transition-colors" :class="cart.payNow ? 'bg-brand-yellow text-on-brand-yellow' : 'text-dark-on-surface-variant hover:text-dark-on-surface'" @click="cart.payNow = true">Pay Now</button>
@@ -463,7 +535,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="flex flex-col gap-gutter-xs">
+          <div v-if="!cart.targetBill" class="flex flex-col gap-gutter-xs">
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Payment method</span>
             <div class="grid grid-cols-2 gap-gutter-sm">
               <button
@@ -520,12 +592,14 @@ onBeforeUnmount(() => {
           <p v-if="counterOnly" class="font-body text-body-sm text-dark-on-surface-variant text-center">Nothing here is made in the kitchen. The order goes straight to Ready: hand it over from Active orders.</p>
           <button
             type="button"
-            :disabled="!cart.lines.length || cart.submitting || deliveryIncomplete || goneLines.size > 0"
+            :disabled="!cart.lines.length || cart.submitting || deliveryIncomplete || goneLines.size > 0 || !!targetProblem"
             class="w-full min-h-[56px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg active:scale-95 transition disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-gutter-sm"
             @click="startSend"
           >
-            <span class="material-symbols-outlined" aria-hidden="true">skillet</span>
-            {{ cart.submitting ? 'Sending…' : counterOnly ? 'Place Order (no kitchen)' : 'Send Order to Kitchen' }}
+            <span class="material-symbols-outlined" aria-hidden="true">{{ cart.targetBill ? 'add_shopping_cart' : 'skillet' }}</span>
+            <template v-if="cart.submitting">Sending…</template>
+            <template v-else-if="cart.targetBill">{{ counterOnly ? `Add to Bill #${cart.targetBill.orderNumber}` : `Add to Bill #${cart.targetBill.orderNumber} & Send to Kitchen` }}</template>
+            <template v-else>{{ counterOnly ? 'Place Order (no kitchen)' : 'Send Order to Kitchen' }}</template>
           </button>
         </div>
       </aside>
@@ -560,76 +634,102 @@ onBeforeUnmount(() => {
 
         <div class="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
           <p v-if="!orders.byAge.length" class="text-dark-on-surface-variant">No active orders.</p>
-          <article v-for="o in orders.byAge" :key="o.id" class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
-            <div class="flex items-center justify-between gap-gutter-sm">
-              <span class="font-headline text-headline-md tabular-nums">#{{ o.orderNumber }}</span>
-              <div class="flex gap-gutter-xs">
-                <StatusBadge :tone="statusTone(o)">{{ statusLabel(o) }}</StatusBadge>
-                <StatusBadge :tone="o.paymentStatus === 'PAID' ? 'success' : 'warning'">{{ o.paymentStatus }}</StatusBadge>
-              </div>
+          <article v-for="b in bills" :key="b.key" class="p-gutter-md rounded-xl bg-dark-surface-container border flex flex-col gap-gutter-sm" :class="b.members.length > 1 ? 'border-brand-yellow/60' : 'border-dark-outline-variant'">
+            <div v-if="b.members.length > 1" class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-headline text-headline-md tabular-nums">Bill #{{ billNumber(b) }}</span>
+              <span class="px-gutter-sm py-[2px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-sm">{{ b.members.length }} orders</span>
             </div>
-            <ul class="text-body-md text-dark-on-surface-variant">
-              <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
-                {{ g.item.quantity }}× {{ g.item.name }}
-                <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
-                <span v-if="g.item.note" class="block pl-gutter-md text-warning break-words">Note: {{ g.item.note }}</span>
-              </li>
-            </ul>
+            <!-- Each order of the bill keeps its own kitchen status, items and hand-over -->
+            <section v-for="(o, i) in b.members" :key="o.id" class="flex flex-col gap-gutter-sm" :class="i > 0 ? 'pt-gutter-sm border-t border-dashed border-dark-outline-variant' : ''">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="tabular-nums" :class="b.members.length > 1 ? 'font-title text-title-md' : 'font-headline text-headline-md'">
+                  <template v-if="o.billOrderId"><span class="text-brand-yellow">+ Added</span> #{{ o.orderNumber }}</template>
+                  <template v-else>#{{ o.orderNumber }}</template>
+                </span>
+                <div class="flex gap-gutter-xs">
+                  <StatusBadge :tone="statusTone(o)">{{ statusLabel(o) }}</StatusBadge>
+                  <StatusBadge :tone="o.paymentStatus === 'PAID' ? 'success' : 'warning'">{{ o.paymentStatus }}</StatusBadge>
+                </div>
+              </div>
+              <ul class="text-body-md text-dark-on-surface-variant">
+                <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
+                  {{ g.item.quantity }}× {{ g.item.name }}
+                  <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
+                  <span v-if="g.item.note" class="block pl-gutter-md text-warning break-words">Note: {{ g.item.note }}</span>
+                </li>
+              </ul>
+              <div v-if="b.members.length > 1" class="flex justify-end font-body text-body-md text-dark-on-surface-variant tabular-nums">{{ formatTHB(o.totalAmount) }}</div>
+              <div v-if="o.orderStatus === 'REJECT_PENDING'" class="p-gutter-sm rounded-lg border border-danger flex flex-col gap-gutter-sm">
+                <span class="font-body text-body-md">{{ o.rejectReasons.map(reasonLabel).join(', ') }}<template v-if="o.rejectNote"> · “{{ o.rejectNote }}”</template></span>
+                <button type="button" class="min-h-[48px] rounded-full bg-danger text-on-danger font-label text-label-lg" @click="drawerOpen = false; openReview(o)">Review rejection</button>
+              </div>
+              <button
+                v-if="o.orderStatus === 'READY'"
+                type="button"
+                :disabled="busyOrder === o.id"
+                class="min-h-[48px] rounded-full bg-success text-on-success font-label text-label-lg disabled:opacity-50"
+                @click="handOver(o)"
+              >
+                Handed to customer{{ b.members.length > 1 ? ` · #${o.orderNumber}` : '' }}
+              </button>
+            </section>
+
             <div class="flex items-center justify-between border-t border-dark-outline-variant pt-gutter-sm">
-              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(o.paymentMethod, o.deliveryPlatform) }}<template v-if="o.externalOrderRef"> · {{ o.externalOrderRef }}</template></span>
-              <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(o.totalAmount) }}</span>
+              <span class="text-dark-on-surface-variant font-label text-label-md uppercase">{{ methodLabel(b.head.paymentMethod, b.head.deliveryPlatform) }}<template v-if="b.head.externalOrderRef"> · {{ b.head.externalOrderRef }}</template></span>
+              <span class="flex items-baseline gap-gutter-xs">
+                <span v-if="b.members.length > 1" class="font-label text-label-sm text-dark-on-surface-variant uppercase">Bill total</span>
+                <span class="font-title text-title-lg text-brand-yellow tabular-nums">{{ formatTHB(billTotal(b)) }}</span>
+              </span>
             </div>
 
-            <div v-if="o.orderStatus === 'REJECT_PENDING'" class="p-gutter-sm rounded-lg border border-danger flex flex-col gap-gutter-sm">
-              <span class="font-body text-body-md">{{ o.rejectReasons.map(reasonLabel).join(', ') }}<template v-if="o.rejectNote"> · “{{ o.rejectNote }}”</template></span>
-              <button type="button" class="min-h-[48px] rounded-full bg-danger text-on-danger font-label text-label-lg" @click="drawerOpen = false; openReview(o)">Review rejection</button>
-            </div>
-            <template v-else-if="o.paymentStatus === 'UNPAID'">
-              <div class="grid grid-cols-4 gap-gutter-xs">
+            <p v-if="waitingReject(b) && b.members.length > 1" class="font-body text-body-sm text-danger">Decide on the rejected order first, then take payment for the bill.</p>
+            <template v-else-if="!waitingReject(b) && payableOf(b).length">
+              <div class="grid gap-gutter-xs" :class="methodsFor(b).length === 4 ? 'grid-cols-4' : 'grid-cols-3'">
                 <button
-                  v-for="m in methods"
+                  v-for="m in methodsFor(b)"
                   :key="m.key"
                   type="button"
                   class="min-h-[48px] rounded-full bg-dark-surface border font-label text-label-sm"
-                  :class="(payMethodFor[o.id] ?? o.paymentMethod) === m.key ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
-                  @click="payMethodFor[o.id] = m.key"
+                  :class="paidWith(b.head) === m.key ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
+                  @click="payMethodFor[b.head.id] = m.key"
                 >
                   {{ m.label }}
                 </button>
               </div>
-              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-3 gap-gutter-xs" role="group" aria-label="Delivery platform">
+              <div v-if="paidWith(b.head) === 'DELIVERY'" class="grid grid-cols-3 gap-gutter-xs" role="group" aria-label="Delivery platform">
                 <button
                   v-for="p in DELIVERY_PLATFORMS"
                   :key="p.code"
                   type="button"
-                  :aria-pressed="platformOf(o) === p.code"
+                  :aria-pressed="platformOf(b.head) === p.code"
                   class="min-h-[44px] rounded-full bg-dark-surface border font-label text-label-sm"
-                  :class="platformOf(o) === p.code ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
-                  @click="platformFor[o.id] = p.code"
+                  :class="platformOf(b.head) === p.code ? 'border-brand-yellow text-brand-yellow' : 'border-dark-outline-variant'"
+                  @click="platformFor[b.head.id] = p.code"
                 >
                   {{ p.label }}
                 </button>
               </div>
-              <div v-if="paidWith(o) === 'DELIVERY'" class="grid grid-cols-2 items-end gap-gutter-xs">
+              <div v-if="paidWith(b.head) === 'DELIVERY'" class="grid grid-cols-2 items-end gap-gutter-xs">
                 <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App price (THB)
-                  <input :value="appTotalText(o)" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="parseAppPrice(appTotalText(o)) === null ? 'border-warning' : 'border-dark-outline-variant'" @input="appTotalFor[o.id] = ($event.target as HTMLInputElement).value" />
+                  <input :value="appTotalText(b.head)" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 389" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md tabular-nums normal-case text-dark-on-surface" :class="parseAppPrice(appTotalText(b.head)) === null ? 'border-warning' : 'border-dark-outline-variant'" @input="appTotalFor[b.head.id] = ($event.target as HTMLInputElement).value" />
                 </label>
                 <label class="flex flex-col justify-end gap-[2px] font-label text-label-sm text-dark-on-surface-variant uppercase">App order code
-                  <input :value="appRefText(o)" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md normal-case text-dark-on-surface" :class="validOrderRef(appRefText(o)) ? 'border-dark-outline-variant' : 'border-danger'" @input="appRefFor[o.id] = ($event.target as HTMLInputElement).value" />
+                  <input :value="appRefText(b.head)" type="text" maxlength="40" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. GF-4821" class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface border font-title text-title-md normal-case text-dark-on-surface" :class="validOrderRef(appRefText(b.head)) ? 'border-dark-outline-variant' : 'border-danger'" @input="appRefFor[b.head.id] = ($event.target as HTMLInputElement).value" />
                 </label>
               </div>
-              <button type="button" :disabled="busyOrder === o.id || cannotSettle(o)" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(o)">
-                {{ settleLabel(o) }}
+              <button type="button" :disabled="busyOrder === b.head.id || cannotSettle(b.head)" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(b)">
+                {{ settleLabel(b.head) }}{{ payableOf(b).length > 1 && !cannotSettle(b.head) ? ` · whole bill ${formatTHB(payableOf(b).reduce((s, m) => s + m.subtotal, 0))}` : '' }}
               </button>
             </template>
+            <!-- The customer orders more: the extra items get their own kitchen ticket on this bill -->
             <button
-              v-if="o.orderStatus === 'READY'"
+              v-if="canAddToBill(b)"
               type="button"
-              :disabled="busyOrder === o.id"
-              class="min-h-[48px] rounded-full bg-success text-on-success font-label text-label-lg disabled:opacity-50"
-              @click="handOver(o)"
+              class="min-h-[48px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-lg flex items-center justify-center gap-gutter-xs"
+              @click="startAddTo(b)"
             >
-              Handed to customer
+              <span class="material-symbols-outlined" aria-hidden="true">add_shopping_cart</span>
+              Add items to this bill
             </button>
           </article>
         </div>

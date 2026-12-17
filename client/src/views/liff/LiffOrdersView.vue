@@ -153,6 +153,12 @@ onBeforeUnmount(() => {
         <span class="text-dark-on-surface-variant">In at {{ bangkokClock(new Date(o.createdAt)) }}</span>
       </div>
 
+      <!-- Extra items the customer of an earlier order asked for: make these only, the first order is on its own ticket -->
+      <div v-if="o.billOrderNumber" class="-mt-gutter-xs flex items-center gap-gutter-xs font-label text-label-md text-brand-yellow">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_circle</span>
+        Extra for #{{ o.billOrderNumber }}
+      </div>
+
       <!-- Delivery: which app, and the order code from that app (so the rider's order can be matched) -->
       <div v-if="o.paymentMethod === 'DELIVERY'" class="-mt-gutter-xs flex flex-wrap items-center gap-gutter-sm font-label text-label-md">
         <span class="px-gutter-sm py-[2px] rounded-full border border-brand-yellow text-brand-yellow">Delivery · {{ platformLabel(o.deliveryPlatform) }}</span>

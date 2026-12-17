@@ -98,6 +98,9 @@ export interface Order {
   deliveryPlatform: string | null;
   /** The order code from the delivery app (Delivery orders, optional). */
   externalOrderRef: string | null;
+  /** "Add to bill": set on an order added later to an unpaid Pay Later bill; the bill's first order (null otherwise). */
+  billOrderId: string | null;
+  billOrderNumber: string | null;
   /** Menu price. For a Delivery order totalAmount is the price typed from the app instead. */
   subtotal: number;
   totalAmount: number;

@@ -1,4 +1,4 @@
-import type { IngredientType } from '@prisma/client';
+import { Prisma, type IngredientType } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toCsv } from '../lib/csv';
@@ -16,14 +16,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', weekday: 'long' });
 const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
 
-/** Sum of paid sales (by paid_at, Bangkok day) and count of paid orders. VOID never counts. */
-async function salesBetween(start: Date, end: Date) {
-  const agg = await prisma.order.aggregate({
+/**
+ * Orders of one bill count as one: items added later to a Pay Later bill are their own order (billOrderId -> the bill's
+ * first order), but the customer paid one bill. Sales amounts are unaffected (each order carries its own total).
+ */
+const billKey = (o: { id: string; billOrderId: string | null }) => o.billOrderId ?? o.id;
+const billsIn = (rows: Array<{ id: string; billOrderId: string | null }>) => new Set(rows.map(billKey)).size;
+const sumOf = (rows: Array<{ totalAmount: Prisma.Decimal }>) => rows.reduce((s, r) => s.add(r.totalAmount), new Prisma.Decimal(0)).toNumber();
+
+/** Paid orders by paid_at (Bangkok day), VOID and REJECTED never count. */
+function paidBetween(start: Date, end: Date) {
+  return prisma.order.findMany({
     where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
-    _sum: { totalAmount: true },
-    _count: true,
+    select: { id: true, billOrderId: true, paymentMethod: true, deliveryPlatform: true, totalAmount: true },
   });
-  return { total: agg._sum.totalAmount?.toNumber() ?? 0, count: agg._count };
+}
+
+/** Sum of paid sales and the number of paid bills. */
+async function salesBetween(start: Date, end: Date) {
+  const rows = await paidBetween(start, end);
+  return { total: sumOf(rows), count: billsIn(rows), rows };
 }
 
 /** 'YYYY-MM-DD' that is a real calendar day (rejects 2026-02-31). */
@@ -49,23 +61,10 @@ dashboardRouter.get('/summary', async (req, res) => {
   const lastWeek = bangkokDayRange(new Date(viewInstant.getTime() - 7 * DAY_MS));
   const todayDate = shiftDateValue(viewDate);
 
-  const [sales, lastWeekSales, ordersToday, mix, deliveryMix, topRows, ingredients, shifts, audit] = await Promise.all([
+  const [sales, lastWeekSales, ordersMade, topRows, ingredients, shifts, audit] = await Promise.all([
     salesBetween(start, end),
     salesBetween(lastWeek.start, lastWeek.end),
-    prisma.order.count({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' } } }),
-    prisma.order.groupBy({
-      by: ['paymentMethod'],
-      where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
-      _sum: { totalAmount: true },
-      _count: true,
-    }),
-    // Delivery sales split by platform (null = a Delivery order made before platforms were recorded)
-    prisma.order.groupBy({
-      by: ['deliveryPlatform'],
-      where: { paymentStatus: 'PAID', paymentMethod: 'DELIVERY', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
-      _sum: { totalAmount: true },
-      _count: true,
-    }),
+    prisma.order.findMany({ where: { createdAt: { gte: start, lt: end }, paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' } }, select: { id: true, billOrderId: true } }),
     prisma.orderItem.findMany({
       where: { order: { paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' }, createdAt: { gte: start, lt: end } }, menuItem: { category: 'SIGNATURE_PIZZA' } },
       select: { menuItemId: true, size: true, halfAMenuItemId: true, halfBMenuItemId: true, quantity: true, lineTotal: true },
@@ -110,16 +109,22 @@ dashboardRouter.get('/summary', async (req, res) => {
   const nameOf = new Map(menuNames.map((m) => [m.id, m.name]));
   const topPizzas = topIds.map(([id, t]) => ({ name: nameOf.get(id) ?? 'Unknown', quantity: Math.round(t.quantity * 100) / 100, revenue: Math.round(t.revenue * 100) / 100 }));
 
-  // --- payment mix (always all four methods, so the chart's series never change)
-  const mixByMethod = Object.fromEntries(mix.map((m) => [m.paymentMethod, { amount: m._sum.totalAmount?.toNumber() ?? 0, orders: m._count }]));
-  const paymentMix = (['PROMPTPAY', 'CARD', 'CASH', 'DELIVERY'] as const).map((method) => ({
-    method,
-    amount: mixByMethod[method]?.amount ?? 0,
-    orders: mixByMethod[method]?.orders ?? 0,
-  }));
+  // --- payment mix (always all four methods, so the chart's series never change). A bill is paid with one method, so
+  // "orders" counts bills here too.
+  const paymentMix = (['PROMPTPAY', 'CARD', 'CASH', 'DELIVERY'] as const).map((method) => {
+    const rows = sales.rows.filter((r) => r.paymentMethod === method);
+    return { method, amount: sumOf(rows), orders: billsIn(rows) };
+  });
 
+  // Delivery sales split by platform (null = a Delivery order made before platforms were recorded).
   // Always all platforms in a fixed order, plus "not recorded" only when there is such an order.
-  const deliveryByPlatform = new Map(deliveryMix.map((d) => [d.deliveryPlatform, { amount: d._sum.totalAmount?.toNumber() ?? 0, orders: d._count }]));
+  const deliveryRows = sales.rows.filter((r) => r.paymentMethod === 'DELIVERY');
+  const deliveryByPlatform = new Map(
+    [...new Set(deliveryRows.map((r) => r.deliveryPlatform))].map((p) => {
+      const rows = deliveryRows.filter((r) => r.deliveryPlatform === p);
+      return [p, { amount: sumOf(rows), orders: billsIn(rows) }] as const;
+    }),
+  );
   const deliveryBreakdown = [...DELIVERY_PLATFORMS, ...(deliveryByPlatform.has(null) ? [null] : [])].map((code) => ({
     platform: code,
     label: code ? DELIVERY_PLATFORM_LABEL[code] : 'Not recorded',
@@ -198,7 +203,7 @@ dashboardRouter.get('/summary', async (req, res) => {
     kpis: {
       salesToday: sales.total,
       paidOrders: sales.count,
-      totalOrders: ordersToday,
+      totalOrders: billsIn(ordersMade),
       avgTicket: sales.count ? Math.round(sales.total / sales.count) : 0,
       vsLastWeekPct: lastWeekSales.total > 0 ? Math.round(((sales.total - lastWeekSales.total) / lastWeekSales.total) * 1000) / 10 : null,
       vsLastWeekLabel: isToday ? `vs last ${lastWeekday}` : `vs the ${lastWeekday} before`,
@@ -219,7 +224,7 @@ dashboardRouter.get('/summary', async (req, res) => {
 async function orderRows(start: Date, end: Date, withDate: boolean) {
   const orders = await prisma.order.findMany({
     where: { createdAt: { gte: start, lt: end } },
-    include: { items: true, cashier: { select: { displayName: true } } },
+    include: { items: true, cashier: { select: { displayName: true } }, billOrder: { select: { orderNumber: true } } },
     orderBy: { createdAt: 'asc' },
   });
   const dayOf = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' });
@@ -237,9 +242,10 @@ async function orderRows(start: Date, end: Date, withDate: boolean) {
     o.deliveryPlatform ? DELIVERY_PLATFORM_LABEL[o.deliveryPlatform as DeliveryPlatform] ?? o.deliveryPlatform : '',
     o.externalOrderRef ?? '',
     o.subtotal.toFixed(2),
+    o.billOrder?.orderNumber ?? '',
   ]);
 }
-const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform', 'App order code', 'Menu price THB'];
+const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform', 'App order code', 'Menu price THB', 'Added to bill'];
 
 // GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day (no date = today)
 dashboardRouter.get('/daily.csv', async (req, res) => {

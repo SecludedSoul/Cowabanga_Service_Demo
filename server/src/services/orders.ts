@@ -18,6 +18,7 @@ const orderInclude = {
   kitchenAcceptedBy: { select: { displayName: true } },
   rejectedBy: { select: { displayName: true } },
   rejectConfirmedBy: { select: { displayName: true } },
+  billOrder: { select: { orderNumber: true } },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithRelations = Order & {
@@ -26,6 +27,7 @@ type OrderWithRelations = Order & {
   kitchenAcceptedBy: Pick<User, 'displayName'> | null;
   rejectedBy: Pick<User, 'displayName'> | null;
   rejectConfirmedBy: Pick<User, 'displayName'> | null;
+  billOrder: Pick<Order, 'orderNumber'> | null;
 };
 
 /** JSON shape sent to clients (Decimals -> numbers). */
@@ -40,6 +42,9 @@ export function toOrderDto(o: OrderWithRelations) {
     deliveryPlatform: o.deliveryPlatform,
     // The order code from the delivery app (Delivery orders only, optional).
     externalOrderRef: o.externalOrderRef,
+    // "Add to bill": this order was added later to the unpaid bill that starts with billOrderNumber (null for a normal order).
+    billOrderId: o.billOrderId,
+    billOrderNumber: o.billOrder?.orderNumber ?? null,
     // For a Delivery order totalAmount is the price typed from the app and subtotal the menu price; otherwise they are equal.
     subtotal: o.subtotal.toNumber(),
     totalAmount: o.totalAmount.toNumber(),
@@ -215,11 +220,43 @@ function priceLine(line: CreateOrderLineInput, byId: Map<string, MenuWithSizes>)
   return { menu, size: null, halves: null, addOns, unitPrice: menu.price, name: menu.name, portions: [{ menuItemId: menu.id, factor: new Prisma.Decimal(1) }] };
 }
 
+// ---- Add to bill ------------------------------------------------------------------------------------------------
+// A Pay Later customer orders more. The new items become their own order (own kitchen ticket with only the new items,
+// own stock deduction, own reject flow) that points at the bill's first order (`billOrderId`). The bill is paid once:
+// paying any order of the bill pays all of them (markPaid). Delivery bills are excluded: their price is typed from the app.
+
+type BillHeadState = Pick<Order, 'orderNumber' | 'paymentStatus' | 'paymentMethod' | 'orderStatus' | 'billOrderId'>;
+
+/** Why items cannot be added to this bill now, or null when they can. */
+function billClosedReason(head: BillHeadState): string | null {
+  if (head.billOrderId) return 'Add the items to the first order of the bill';
+  if (head.paymentStatus === 'VOID' || head.orderStatus === 'CANCELLED') return `#${head.orderNumber} was voided: start a new order instead`;
+  if (head.paymentStatus === 'PAID') return `#${head.orderNumber} is already paid: start a new order instead`;
+  if (head.paymentMethod === 'DELIVERY') return 'A Delivery order cannot take more items (its price comes from the app): start a new Delivery order';
+  if (head.orderStatus === 'REJECT_PENDING' || head.orderStatus === 'REJECTED') return `#${head.orderNumber} was rejected by the kitchen: confirm or send it back first`;
+  return null;
+}
+
+/** POST /orders/:id/add — new items for an unpaid Pay Later bill (the id may be any order of the bill). */
+export async function addToBill(orderId: string, items: CreateOrderLineInput[], cashierId: string) {
+  const picked = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, billOrderId: true } });
+  if (!picked) throw new HttpError(404, 'Order not found');
+  const headId = picked.billOrderId ?? picked.id;
+  const head = await prisma.order.findUnique({ where: { id: headId } });
+  if (!head) throw new HttpError(404, 'Order not found');
+  const closed = billClosedReason(head);
+  if (closed) throw new HttpError(409, closed);
+  // Same payment method as the bill, unpaid: it is paid together with the bill. Checked again under a lock in createOrder.
+  return createOrder({ items, paymentMethod: head.paymentMethod, payNow: false }, cashierId, headId);
+}
+
 /**
  * Confirm an order: price it from the database (never from the client),
  * persist it, and FIFO-deduct stock — all in one transaction.
+ * With `billHeadId` the order is added to that unpaid bill (see addToBill): the bill row is locked and re-checked first,
+ * so a bill that is being paid at the same moment cannot take items that would then be left unpaid.
  */
-export async function createOrder(input: CreateOrderInput, cashierId: string) {
+export async function createOrder(input: CreateOrderInput, cashierId: string, billHeadId?: string) {
   // Merge identical lines (same item, size and flavour pair) so snapshot rows stay one-per-distinct-line.
   const merged = new Map<string, CreateOrderLineInput>();
   for (const line of input.items) {
@@ -263,11 +300,21 @@ export async function createOrder(input: CreateOrderInput, cashierId: string) {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const { orderId, warnings } = await prisma.$transaction(async (tx) => {
+        if (billHeadId) {
+          // Lock the bill so a payment cannot slip in between this check and the new order (markPaid takes the same lock).
+          const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM orders WHERE id = ${billHeadId} FOR UPDATE`;
+          const head = locked.length ? await tx.order.findUnique({ where: { id: billHeadId } }) : null;
+          if (!head) throw new HttpError(404, 'Order not found');
+          const closed = billClosedReason(head);
+          if (closed) throw new HttpError(409, closed);
+          if (head.paymentMethod !== input.paymentMethod) throw new HttpError(409, 'The bill changed while the items were being added: try again');
+        }
         const order = await tx.order.create({
           data: {
             orderNumber: await nextOrderNumber(tx),
             orderStatus: goesToKitchen ? 'NEW' : 'READY',
             paymentMethod: input.paymentMethod,
+            billOrderId: billHeadId ?? null,
             deliveryPlatform,
             externalOrderRef,
             paymentStatus: input.payNow ? 'PAID' : 'UNPAID',
@@ -375,34 +422,60 @@ export interface DeliverySettle {
   externalOrderRef?: string | null;
 }
 
-/** Settle a Pay Later order. */
+const NOT_PAYABLE: Order['orderStatus'][] = ['CANCELLED', 'REJECT_PENDING', 'REJECTED'];
+
+/**
+ * Settle a Pay Later bill. The id may be any order of the bill: every unpaid order of it (the first order and the orders
+ * added later) is paid together, with the same method and time. Voided and rejected orders of the bill are left out;
+ * an order still waiting for a reject decision blocks the payment until the cashier decides.
+ */
 export async function markPaid(orderId: string, method: PaymentMethod, platform?: string | null, extra: DeliverySettle = {}) {
   const deliveryPlatform = platformForPayment(method, platform);
-  const before = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: { paymentMethod: true, subtotal: true, totalAmount: true, externalOrderRef: true },
+  const target = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, billOrderId: true, paymentStatus: true, orderStatus: true } });
+  if (!target) throw new HttpError(404, 'Order not found');
+  const headId = target.billOrderId ?? target.id;
+
+  const paidIds = await prisma.$transaction(async (tx) => {
+    // Same lock as addToBill: items cannot be added to the bill while it is being paid.
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${headId} FOR UPDATE`;
+    const members = await tx.order.findMany({
+      where: { OR: [{ id: headId }, { billOrderId: headId }] },
+      select: { id: true, orderNumber: true, paymentStatus: true, orderStatus: true, paymentMethod: true, subtotal: true, totalAmount: true, externalOrderRef: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const waiting = members.find((m) => m.orderStatus === 'REJECT_PENDING');
+    if (waiting) {
+      throw new HttpError(409, waiting.id === orderId && members.length === 1 ? 'This order was rejected by the kitchen: it cannot be paid' : `#${waiting.orderNumber} was rejected by the kitchen: confirm or send it back before taking payment`);
+    }
+    const payable = members.filter((m) => m.paymentStatus === 'UNPAID' && !NOT_PAYABLE.includes(m.orderStatus));
+    if (!payable.length) {
+      if (target.orderStatus === 'REJECTED') throw new HttpError(409, 'This order was rejected by the kitchen: it cannot be paid');
+      throw new HttpError(409, `Order payment is already ${target.paymentStatus}`);
+    }
+    // The delivery app has one price for its order; a bill made of several orders was never a single app order.
+    if (method === 'DELIVERY' && payable.length > 1) throw new HttpError(400, 'A bill with added items cannot be settled as Delivery: choose Cash, PromptPay or Card');
+
+    const paidAt = new Date();
+    for (const before of payable) {
+      const wasDelivery = before.paymentMethod === 'DELIVERY';
+      // Delivery: the app price (typed now, else the one the order already carries). Anything else is charged at menu prices.
+      const totalAmount =
+        method === 'DELIVERY'
+          ? new Prisma.Decimal(requireAppTotal(extra.deliveryTotal ?? (wasDelivery ? before.totalAmount.toNumber() : null)))
+          : before.subtotal;
+      const externalOrderRef = method === 'DELIVERY' ? (extra.externalOrderRef !== undefined ? normalizeOrderRef(extra.externalOrderRef) : wasDelivery ? before.externalOrderRef : null) : null;
+      const result = await tx.order.updateMany({
+        where: { id: before.id, paymentStatus: 'UNPAID', orderStatus: { notIn: NOT_PAYABLE } },
+        data: { paymentStatus: 'PAID', paymentMethod: method, deliveryPlatform, totalAmount, externalOrderRef, paidAt },
+      });
+      if (result.count === 0) throw new HttpError(409, `#${before.orderNumber} changed while it was being paid: try again`);
+    }
+    return payable.map((m) => m.id);
   });
-  if (!before) throw new HttpError(404, 'Order not found');
-  const wasDelivery = before.paymentMethod === 'DELIVERY';
-  // Delivery: the app price (typed now, else the one the order already carries). Anything else is charged at menu prices.
-  const totalAmount =
-    method === 'DELIVERY'
-      ? new Prisma.Decimal(requireAppTotal(extra.deliveryTotal ?? (wasDelivery ? before.totalAmount.toNumber() : null)))
-      : before.subtotal;
-  const externalOrderRef = method === 'DELIVERY' ? (extra.externalOrderRef !== undefined ? normalizeOrderRef(extra.externalOrderRef) : wasDelivery ? before.externalOrderRef : null) : null;
-  const result = await prisma.order.updateMany({
-    where: { id: orderId, paymentStatus: 'UNPAID', orderStatus: { notIn: ['CANCELLED', 'REJECT_PENDING', 'REJECTED'] } },
-    data: { paymentStatus: 'PAID', paymentMethod: method, deliveryPlatform, totalAmount, externalOrderRef, paidAt: new Date() },
-  });
-  if (result.count === 0) {
-    const existing = await prisma.order.findUnique({ where: { id: orderId }, select: { paymentStatus: true, orderStatus: true } });
-    if (!existing) throw new HttpError(404, 'Order not found');
-    if (existing.orderStatus === 'REJECT_PENDING' || existing.orderStatus === 'REJECTED') throw new HttpError(409, 'This order was rejected by the kitchen: it cannot be paid');
-    throw new HttpError(409, `Order payment is already ${existing.paymentStatus}`);
-  }
-  const dto = await loadOrderDto(orderId);
-  publish(dto, 'order.updated');
-  return dto;
+
+  const dtos = await Promise.all(paidIds.map(loadOrderDto));
+  dtos.forEach((d) => publish(d, 'order.updated'));
+  return { order: dtos.find((d) => d.id === orderId) ?? (await loadOrderDto(orderId)), orders: dtos };
 }
 
 /** Hand-over to the customer. Requires READY; payment may still be UNPAID (customer pays after service). */
