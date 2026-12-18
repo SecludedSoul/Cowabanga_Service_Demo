@@ -141,7 +141,7 @@ Every create / update / delete here writes an audit log entry.
 
 ## 10. Not built yet (planned)
 
-- **Receipt printing (next).** A receipt page for the whole bill plus a way to send it to a printer (browser print / AirPrint, or a cloud-polling printer such as Star CloudPRNT or Epson Server Direct Print). Waiting on the printer model, paper width, automatic vs button printing, and VAT / receipt type (see `Claude.md`, Roadmap).
+- **Receipt printing (next, nothing built yet).** The shop's printers are two Xprinter XP-C300H on the shop LAN (raw TCP port 9100 / ESC/POS only), and the user wants automatic printing when an order arrives and when it is paid (the printer's beep alerts the staff). A web page cannot reach such a printer, so the plan is a small Print Bridge program on an always-on device in the shop that fetches print jobs from the server, with Thai slips printed as images. A first test from a Windows PC over the home LAN could not reach the printer; the next test waits for a USB cable. Still open: paper width, VAT / receipt type, approval of the bridge and a print-job table (see `Claude.md`, Roadmap, "Progress 2026-12-18 / 19").
 
 - Multi-duty shifts. (Staff sign-in through a LINE Login channel + LIFF app is live since 2026-12-15, see `DEPLOY.md`; account linking by invite link works.) The kitchen LINE message (section 3) is **paused** (`LINE_KITCHEN_PUSH`, free plan limit); it comes back with the LINE Official Account project (`docs/LINE-NOTIFY-PLAN.md`).
 - Automatic production batches for Prep items (consume Raw, create a Prep batch with its own expiry).
