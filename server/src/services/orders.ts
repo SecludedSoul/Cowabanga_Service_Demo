@@ -10,6 +10,7 @@ import { bangkokDateString, shiftDateValue } from '../lib/time';
 import { COUNTER_REJECT_RESOLUTIONS, KITCHEN_REJECT_REASONS, type CounterRejectResolution, type KitchenRejectReason } from '../lib/rejectReasons';
 import { deductStockFifo, restoreOrderStock, type StockWarning } from './fifo';
 import { notifyKitchenOfOrder } from './kitchenNotify';
+import { printKitchenTicket, printReceiptAfterPayment } from './printing';
 import { broadcast } from './sse';
 
 const orderInclude = {
@@ -371,6 +372,9 @@ export async function createOrder(input: CreateOrderInput, cashierId: string, bi
       const dto = await loadOrderDto(orderId);
       publish(dto, 'order.created');
       notifyKitchenOfOrder(dto); // LINE message to the clocked-in cooks (best effort, never fails the order)
+      // Shop printer (only when PRINTER_HOST is set): the kitchen ticket at once, then the receipt if it was paid now.
+      printKitchenTicket(dto);
+      if (dto.paymentStatus === 'PAID') printReceiptAfterPayment(dto.id);
       return { order: dto, stockWarnings: warnings as StockWarning[] };
     } catch (err) {
       const isNumberCollision = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -475,6 +479,7 @@ export async function markPaid(orderId: string, method: PaymentMethod, platform?
 
   const dtos = await Promise.all(paidIds.map(loadOrderDto));
   dtos.forEach((d) => publish(d, 'order.updated'));
+  printReceiptAfterPayment(orderId); // one receipt for the whole bill (only when PRINTER_HOST is set)
   return { order: dtos.find((d) => d.id === orderId) ?? (await loadOrderDto(orderId)), orders: dtos };
 }
 

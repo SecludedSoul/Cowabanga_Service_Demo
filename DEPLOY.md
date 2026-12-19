@@ -33,6 +33,9 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` | Optional. If the access token is unset, LINE messages (kitchen new-order text, clock-in approval) are printed to the server log, not sent. |
 | `REJECT_REQUIRES_CLOCK_IN` | Optional, default off. Set `true` to let only kitchen staff who are clocked in today reject an order (managers and owners are exempt). Off for now because shifts are not used yet. Turning it on needs no code change, only a restart. |
 | `LINE_KITCHEN_PUSH` | Optional, default **off (paused)**. `true` sends the LINE text to the kitchen for every new order. Paused on 2026-12-15 because the free LINE plan allows only 300 messages a month; it will be reworked with the LINE Official Account project. Turning it on needs no code change, only a restart. Staff sign-in and account linking through LIFF do not depend on it. |
+| `PRINTER_HOST`, `PRINTER_PORT` | **Leave empty on Railway.** Only for a server running inside the shop network (prints kitchen tickets and receipts over raw TCP, default port 9100). Railway cannot reach a printer in the shop; a Print Bridge is planned for that. |
+| `RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`, `RECEIPT_BRANCH` | Receipt header (address lines separated by `\|`, branch default `Head Office`). Keep the real values in the server's env only, never in git. |
+| `RECEIPT_TEST_BANNER` | Default on: every receipt says "TEST PRINT - NOT A TAX INVOICE". Set `false` only after the Revenue Department has approved the POS for abbreviated tax invoices. |
 | `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
 
 ## Before the first real use

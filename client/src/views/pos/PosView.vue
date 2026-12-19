@@ -6,6 +6,7 @@ import NavRail from '@/components/NavRail.vue';
 import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import RejectReviewModal from '@/components/RejectReviewModal.vue';
+import ReceiptsModal from '@/components/ReceiptsModal.vue';
 import { reasonLabel } from '@/lib/rejectReasons';
 import { useRejectAlarm } from '@/lib/orderAlerts';
 import { useScrollLockWhile } from '@/lib/scrollLock';
@@ -14,7 +15,7 @@ import SearchBox from '@/components/SearchBox.vue';
 import { matchesQuery } from '@/lib/search';
 import PizzaOptionsModal from '@/components/PizzaOptionsModal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
-import { ApiError } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { bangkokClock, formatTHB, formatTHBLong } from '@/lib/format';
 import { groupOrderItems } from '@/lib/orderItems';
 import { HALF_HALF_SIZES } from '@/lib/types';
@@ -53,6 +54,13 @@ const methods: Array<{ key: PaymentMethod; label: string }> = [
   { key: 'CARD', label: 'Card' },
   { key: 'DELIVERY', label: 'Delivery' },
 ];
+
+// --- shop printer: the Receipts button (reprint today's receipts) shows only when this server can print ---
+const canPrint = ref(false);
+const receiptsOpen = ref(false);
+api<{ enabled: boolean }>('/orders/printer')
+  .then((r) => (canPrint.value = r.enabled))
+  .catch(() => (canPrint.value = false));
 
 // --- clock (Asia/Bangkok) ---
 const clock = ref(bangkokClock());
@@ -116,6 +124,8 @@ const deliveryHint = computed(() =>
 );
 // Remarks for the kitchen: which cart line has its note box open.
 const noteOpen = ref<Record<string, boolean>>({});
+// Slips are printed in plain English text (owner decision): anything outside basic Latin prints as "?".
+const notEnglish = (s: string) => /[^\x20-\x7e]/.test(s);
 
 function startSend() {
   if (!cart.lines.length || cart.submitting || deliveryIncomplete.value || goneLines.value.size || targetProblem.value) return;
@@ -377,6 +387,17 @@ onBeforeUnmount(() => {
           Orders
           <span class="px-gutter-sm rounded-full bg-brand-yellow text-on-brand-yellow tabular-nums">{{ orders.orders.length }}</span>
         </button>
+        <button
+          v-if="canPrint"
+          type="button"
+          aria-label="Receipts"
+          title="Print today's receipts again"
+          class="min-h-[48px] min-w-[48px] px-gutter-md rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center gap-gutter-xs font-label text-label-md"
+          @click="receiptsOpen = true"
+        >
+          <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">print</span>
+          <span class="hidden lg:inline">Receipts</span>
+        </button>
         <div class="min-h-[48px] px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant flex items-center gap-gutter-sm">
           <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">person</span>
           <span class="font-label text-label-md">{{ auth.user?.displayName }}</span>
@@ -496,11 +517,12 @@ onBeforeUnmount(() => {
                 enterkeyhint="done"
                 autocomplete="off"
                 :aria-label="`Note for ${l.label}`"
-                placeholder="Note for the kitchen, e.g. less cheese"
+                placeholder="Note in English, e.g. less cheese"
                 class="w-full min-h-[44px] px-gutter-md rounded-full bg-dark-surface border border-dark-outline-variant focus:border-brand-yellow font-body text-body-md"
                 @input="cart.setNote(l.key, ($event.target as HTMLInputElement).value)"
                 @keydown.enter.prevent="noteOpen[l.key] = false"
               />
+              <p v-if="l.note && notEnglish(l.note)" class="font-body text-body-sm text-warning">Printed tickets are English only: Thai letters print as "?". Please type the note in English.</p>
             </div>
           </div>
         </div>
@@ -606,6 +628,8 @@ onBeforeUnmount(() => {
         </div>
       </aside>
     </main>
+
+    <ReceiptsModal v-if="receiptsOpen" @close="receiptsOpen = false" />
 
     <CashModal v-if="cashFor" :total="cashFor.total" :title="cashFor.title" :confirm-label="cashFor.confirmLabel" @close="cashFor = null" @confirm="onCash" />
 
