@@ -17,6 +17,7 @@ import {
 } from '../services/orders';
 import { KITCHEN_REASON_CODES, RESOLUTION_CODES } from '../lib/rejectReasons';
 import { addSseClient } from '../services/sse';
+import { printingEnabled, reprintReceipt } from '../services/printing';
 
 export const ordersRouter = Router();
 
@@ -107,6 +108,17 @@ ordersRouter.post('/:id/pay', requireRole([...COUNTER]), async (req, res) => {
     .object({ paymentMethod, deliveryPlatform, deliveryTotal, externalOrderRef })
     .parse(req.body);
   res.json(await markPaid(id, method, platform, { deliveryTotal: total, externalOrderRef: ref }));
+});
+
+// GET /api/orders/printer — whether this server can print (the POS shows the Receipts button only then).
+ordersRouter.get('/printer', requireRole([...COUNTER]), (_req, res) => {
+  res.json({ enabled: printingEnabled() });
+});
+
+// POST /api/orders/:id/receipt — print the receipt of a paid bill again (today's bills only). Waits for the printer.
+ordersRouter.post('/:id/receipt', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  res.json(await reprintReceipt(id));
 });
 
 // POST /api/orders/:id/complete  READY -> COMPLETED (paid or unpaid)

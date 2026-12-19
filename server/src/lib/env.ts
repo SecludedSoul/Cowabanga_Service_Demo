@@ -50,4 +50,21 @@ export const env = {
   lineLiffId: process.env.VITE_LINE_LIFF_ID || undefined,
   /** Kitchen LINE messages: orders arriving within this many seconds of the last message are merged into one. */
   lineBatchMs: Math.max(0, Number(process.env.LINE_BATCH_SECONDS ?? 60) || 0) * 1000,
+  /**
+   * Receipt / kitchen-ticket printer (ESC/POS over raw TCP). Only set it on a server that runs INSIDE the shop network
+   * (e.g. a computer at the shop); unset = nothing is printed (Railway cannot reach a printer in the shop's LAN).
+   */
+  printerHost: process.env.PRINTER_HOST || undefined,
+  printerPort: Number(process.env.PRINTER_PORT) || 9100,
+  /** Receipt header. Company details live in the server's .env, never in git. */
+  receiptShopName: process.env.RECEIPT_SHOP_NAME || 'COWABUNGA PIZZERIA',
+  /** Address lines separated by "|". */
+  receiptAddress: (process.env.RECEIPT_ADDRESS ?? '').split('|').map((s) => s.trim()).filter(Boolean),
+  receiptTaxId: process.env.RECEIPT_TAX_ID || '',
+  receiptBranch: process.env.RECEIPT_BRANCH || 'Head Office',
+  /**
+   * ON until the Revenue Department has approved the POS for abbreviated tax invoices: every receipt says
+   * "TEST PRINT - NOT A TAX INVOICE". Set RECEIPT_TEST_BANNER=false only after that approval.
+   */
+  receiptTestBanner: process.env.RECEIPT_TEST_BANNER !== 'false',
 };

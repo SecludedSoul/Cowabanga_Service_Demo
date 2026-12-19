@@ -1,0 +1,290 @@
+import net from 'node:net';
+import type { PaymentMethod } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
+import { env } from '../lib/env';
+import { EscPos, LINE_WIDTH, leftRight, wrap } from '../lib/escpos';
+import { HttpError } from '../lib/http';
+import { prisma } from '../lib/prisma';
+import { bangkokDayRange } from '../lib/time';
+import type { OrderDto } from './orders';
+
+/**
+ * Slips printed on the shop's thermal printer (Xprinter XP-C300H, ESC/POS over raw TCP port 9100):
+ *  - a KITCHEN TICKET as soon as an order with kitchen items is sent (items only, a reminder to accept it on the screen;
+ *    the printer beeps on every cut, so everyone hears that a new order came in);
+ *  - a RECEIPT when a bill is paid (Pay Now, or Mark paid for a Pay Later bill), and on demand from the POS (reprint,
+ *    today's bills only).
+ * The server opens the TCP connection itself, so this only works when the server runs inside the shop network
+ * (PRINTER_HOST set). On Railway PRINTER_HOST is not set and nothing is printed; a Print Bridge will carry the same bytes
+ * later. Printing never fails or delays an order: automatic prints are queued and errors are only logged.
+ */
+
+export const printingEnabled = () => Boolean(env.printerHost);
+
+// ---- transport -------------------------------------------------------------------------------------------------
+
+/** The printer takes one connection at a time: jobs are sent one after the other. */
+let queue: Promise<unknown> = Promise.resolve();
+
+function sendOnce(bytes: Buffer): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const host = env.printerHost!;
+    const socket = net.createConnection({ host, port: env.printerPort });
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) {
+        socket.destroy();
+        reject(err);
+      } else {
+        // The printer may keep its side open; our bytes are flushed, so close after a moment.
+        setTimeout(() => socket.destroy(), 500);
+        resolve();
+      }
+    };
+    const timer = setTimeout(() => finish(new Error('timed out')), 5000);
+    socket.once('connect', () => socket.end(bytes));
+    socket.once('finish', () => finish());
+    socket.once('error', (e) => finish(e));
+  });
+}
+
+function send(bytes: Buffer): Promise<void> {
+  const job = queue.then(() => sendOnce(bytes));
+  queue = job.catch(() => undefined);
+  return job;
+}
+
+function printerProblem(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? 'unknown';
+  return `The printer (${env.printerHost}) did not answer [${code}]: check that it is switched on, has paper and is on the shop network`;
+}
+
+// ---- formatting helpers ----------------------------------------------------------------------------------------
+
+const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function bangkokDateTime(d: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? '';
+  return `${p('day')}/${p('month')}/${p('year')} ${p('hour')}:${p('minute')}:${p('second')}`;
+}
+
+/** "Half & Half (Medium tray): Margherita + Pepperoni" -> name + "Margherita / Pepperoni" on its own line. */
+function splitHalves(name: string): { name: string; flavours: string | null } {
+  const i = name.indexOf('): ');
+  if (i < 0) return { name, flavours: null };
+  return { name: name.slice(0, i + 1), flavours: name.slice(i + 3).replace(' + ', ' / ') };
+}
+
+interface SlipItem {
+  id: string;
+  parentItemId: string | null;
+  name: string;
+  quantity: number;
+  lineTotal: number;
+  note: string | null;
+  needsKitchen: boolean;
+}
+
+/** Main lines with their add-ons, in the order given. */
+function groupLines(items: SlipItem[]) {
+  const mains = items.filter((i) => !i.parentItemId);
+  return mains.map((m) => ({ main: m, addOns: items.filter((a) => a.parentItemId === m.id) }));
+}
+
+/** Word-wrap `text` and put `indent` in front of every line (wrap() itself drops leading spaces). */
+const indented = (indent: string, text: string) => wrap(text, LINE_WIDTH - indent.length).map((t) => indent + t);
+
+/** "Mint N. (Cashier)" -> "Mint N.": the role in brackets is not needed on paper. */
+const personName = (displayName: string) => displayName.replace(/\s*\(.*\)\s*$/, '').trim() || displayName;
+
+function platformLabel(platform: string | null): string {
+  return platform ? (DELIVERY_PLATFORM_LABEL[platform as DeliveryPlatform] ?? platform) : 'Delivery';
+}
+
+const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', PROMPTPAY: 'PromptPay', CARD: 'Card', DELIVERY: 'Delivery' };
+
+// ---- kitchen ticket --------------------------------------------------------------------------------------------
+
+export function buildKitchenTicket(order: OrderDto): Buffer | null {
+  const lines = groupLines(order.items).filter((g) => g.main.needsKitchen);
+  if (!lines.length) return null;
+  const p = new EscPos();
+  p.align('center').bold(true).size(2, 2).line(`#${order.orderNumber}`).size(1, 1).bold(false);
+  p.line(`KITCHEN TICKET  ${bangkokDateTime(new Date(order.createdAt))}`);
+  if (order.billOrderNumber) p.bold(true).line(`EXTRA for bill #${order.billOrderNumber}`).bold(false);
+  if (order.paymentMethod === 'DELIVERY') {
+    p.bold(true).line(`Delivery - ${platformLabel(order.deliveryPlatform)}${order.externalOrderRef ? `  ${order.externalOrderRef}` : ''}`).bold(false);
+  }
+  p.align('left').rule();
+  for (const g of lines) {
+    const { name, flavours } = splitHalves(g.main.name);
+    p.size(1, 2).bold(true).lines(wrap(`${g.main.quantity} x ${name}`, LINE_WIDTH)).bold(false);
+    if (flavours) p.lines(indented('    ', flavours));
+    for (const a of g.addOns) p.lines(indented('    ', `+ ${a.name}`));
+    p.size(1, 1);
+    if (g.main.note) p.bold(true).lines(indented('    ', `NOTE: ${g.main.note}`)).bold(false);
+    p.line();
+  }
+  p.rule();
+  p.align('center').bold(true).size(1, 2).line("Don't forget to ACCEPT").line('this order in the system').size(1, 1).bold(false);
+  p.align('left').cut(3);
+  return p.bytes();
+}
+
+/** Automatic: right after an order with kitchen items is sent. Never throws. */
+export function printKitchenTicket(order: OrderDto): void {
+  if (!printingEnabled()) return;
+  const bytes = buildKitchenTicket(order);
+  if (!bytes) return;
+  send(bytes).catch((e) => console.error(`[print] kitchen ticket #${order.orderNumber} failed: ${printerProblem(e)}`));
+}
+
+// ---- receipt ---------------------------------------------------------------------------------------------------
+
+const billInclude = {
+  items: { orderBy: { menuNameSnapshot: 'asc' } },
+  cashier: { select: { displayName: true } },
+} satisfies Prisma.OrderInclude;
+
+/** The paid orders of the bill that `orderId` belongs to (first order first). Voided and rejected orders are left out. */
+async function loadPaidBill(orderId: string) {
+  const picked = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, billOrderId: true } });
+  if (!picked) throw new HttpError(404, 'Order not found');
+  const headId = picked.billOrderId ?? picked.id;
+  const members = await prisma.order.findMany({
+    where: {
+      OR: [{ id: headId }, { billOrderId: headId }],
+      paymentStatus: 'PAID',
+      orderStatus: { notIn: ['CANCELLED', 'REJECTED', 'REJECT_PENDING'] },
+    },
+    include: billInclude,
+    orderBy: { createdAt: 'asc' },
+  });
+  const head = await prisma.order.findUnique({ where: { id: headId }, select: { createdAt: true, orderNumber: true } });
+  return { headId, head, members };
+}
+
+export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, reprintAt: Date | null): Buffer {
+  const { members } = bill;
+  const first = members[0];
+  const isDelivery = members.length === 1 && first.paymentMethod === 'DELIVERY';
+  const total = members.reduce((s, o) => s.add(o.totalAmount), new Prisma.Decimal(0));
+  const vat = total.mul(7).div(107).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+  const beforeVat = total.sub(vat);
+  const paidAt = members.reduce((latest, o) => (o.paidAt && o.paidAt > latest ? o.paidAt : latest), first.paidAt ?? first.createdAt);
+
+  const p = new EscPos();
+  p.align('center');
+  if (env.receiptTestBanner) p.bold(true).line('*** TEST PRINT - NOT A TAX INVOICE ***').bold(false).line();
+  p.bold(true).size(1, 2).line(env.receiptShopName).size(1, 1).bold(false);
+  for (const a of env.receiptAddress) p.line(a);
+  if (env.receiptTaxId) p.line(`Tax ID ${env.receiptTaxId} (${env.receiptBranch})`);
+  p.line().bold(true).line('RECEIPT / ABBREVIATED TAX INVOICE').bold(false).line('(VAT INCLUDED)');
+  if (reprintAt) p.bold(true).line(`** REPRINT ${bangkokDateTime(reprintAt)} **`).bold(false);
+  p.align('left').rule();
+
+  const orderNumbers = members.map((o) => o.orderNumber);
+  p.line(leftRight('Doc no : (pending)', 'POS ID: (pending)'));
+  p.line(`Date   : ${bangkokDateTime(paidAt)}`);
+  const cashier = `Cashier: ${personName(first.cashier.displayName)}`.slice(0, 26);
+  if (orderNumbers.length === 1) p.line(leftRight(`Order  : ${orderNumbers[0]}`, cashier));
+  else {
+    p.lines(wrap(`Orders : ${orderNumbers.join(', ')}`, LINE_WIDTH));
+    p.line(cashier);
+  }
+  if (isDelivery) {
+    p.bold(true).line(`Delivery: ${platformLabel(first.deliveryPlatform)}`).bold(false);
+    if (first.externalOrderRef) p.line(`App order no: ${first.externalOrderRef}`);
+  }
+  p.rule();
+
+  // Items. Delivery: the app price covers the whole order, so lines carry no amounts (one total below).
+  const AMOUNT = 10;
+  const NAME = LINE_WIDTH - AMOUNT;
+  const itemRows: string[] = [];
+  // prefix = the qty column ("2   ") or an indent; the name wraps after it, the amount stays on the first line.
+  const row = (prefix: string, name: string, amount: number | null) => {
+    const width = (amount === null ? LINE_WIDTH : NAME - 1) - prefix.length;
+    const parts = wrap(name, width);
+    const first = prefix + parts[0];
+    itemRows.push(amount === null ? first : first.padEnd(NAME) + money(amount).padStart(AMOUNT));
+    const rest = parts.slice(1).join(' ');
+    if (rest) itemRows.push(...indented(' '.repeat(prefix.length), rest));
+  };
+  let count = 0;
+  let qty = 0;
+  for (const o of members) {
+    const groups = groupLines(
+      o.items.map((i) => ({
+        id: i.id,
+        parentItemId: i.parentItemId,
+        name: i.menuNameSnapshot,
+        quantity: i.quantity,
+        lineTotal: i.lineTotal.toNumber(),
+        note: i.note,
+        needsKitchen: i.needsKitchen,
+      })),
+    );
+    for (const g of groups) {
+      count += 1;
+      qty += g.main.quantity;
+      const { name, flavours } = splitHalves(g.main.name);
+      row(String(g.main.quantity).padEnd(4), name, isDelivery ? null : g.main.lineTotal);
+      if (flavours) itemRows.push(...indented('    ', flavours));
+      if (!isDelivery && g.main.quantity > 1) itemRows.push(`    ${g.main.quantity} x ${money(g.main.lineTotal / g.main.quantity)}`);
+      for (const a of g.addOns) row('    + ', a.name, isDelivery ? null : a.lineTotal);
+      if (g.main.note) itemRows.push(...indented('    ', `Note: ${g.main.note}`));
+    }
+  }
+  p.line(isDelivery ? 'Qty Item' : leftRight('Qty Item', 'Amount')).lines(itemRows).rule();
+  p.line(`Items: ${count}   Qty: ${qty}`);
+  p.bold(true).size(1, 2).line(leftRight(isDelivery ? 'TOTAL (app price)' : 'TOTAL', money(total.toNumber()))).size(1, 1).bold(false);
+  p.line('  (VAT included)');
+  p.line(leftRight('  Value before VAT', money(beforeVat.toNumber())));
+  p.line(leftRight('  VAT 7%', money(vat.toNumber())));
+  p.rule();
+  const method = first.paymentMethod === 'DELIVERY' ? `Delivery (${platformLabel(first.deliveryPlatform)})` : METHOD_LABEL[first.paymentMethod];
+  p.line(leftRight(`Paid by ${method}`, money(total.toNumber())));
+  p.rule();
+  p.align('center').line('Thank you!');
+  if (env.receiptTestBanner) p.line().bold(true).line('*** TEST PRINT - NOT A TAX INVOICE ***').bold(false);
+  p.align('left').cut(4);
+  return p.bytes();
+}
+
+/** Automatic: right after a bill is paid. Never throws. */
+export function printReceiptAfterPayment(orderId: string): void {
+  if (!printingEnabled()) return;
+  loadPaidBill(orderId)
+    .then((bill) => (bill.members.length ? send(buildReceipt(bill, null)) : undefined))
+    .catch((e) => console.error(`[print] receipt for order ${orderId} failed: ${e instanceof HttpError ? e.message : printerProblem(e)}`));
+}
+
+/** POST /orders/:id/receipt — the cashier reprints the receipt of a bill paid today. Waits for the printer and reports. */
+export async function reprintReceipt(orderId: string): Promise<{ orderNumbers: string[] }> {
+  if (!printingEnabled()) throw new HttpError(503, 'Printing is not set up on this server (no printer address)');
+  const bill = await loadPaidBill(orderId);
+  const { start, end } = bangkokDayRange();
+  if (!bill.head || bill.head.createdAt < start || bill.head.createdAt >= end) throw new HttpError(409, "Only today's receipts can be printed again");
+  if (!bill.members.length) throw new HttpError(409, 'This bill is not paid yet: its receipt prints when it is paid');
+  try {
+    await send(buildReceipt(bill, new Date()));
+  } catch (e) {
+    throw new HttpError(503, printerProblem(e));
+  }
+  return { orderNumbers: bill.members.map((o) => o.orderNumber) };
+}
