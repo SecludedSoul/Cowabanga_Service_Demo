@@ -56,6 +56,11 @@ export const env = {
    */
   printerHost: process.env.PRINTER_HOST || undefined,
   printerPort: Number(process.env.PRINTER_PORT) || 9100,
+  /**
+   * Secret shared with the Print Bridge program in the shop (production). Unset = no bridge, nothing printed on Railway.
+   * At least 24 characters; never in git or chat.
+   */
+  printBridgeToken: (process.env.PRINT_BRIDGE_TOKEN ?? '').length >= 24 ? process.env.PRINT_BRIDGE_TOKEN : undefined,
   /** Receipt header. Company details live in the server's .env, never in git. */
   receiptShopName: process.env.RECEIPT_SHOP_NAME || 'COWABUNGA PIZZERIA',
   /** Address lines separated by "|". */

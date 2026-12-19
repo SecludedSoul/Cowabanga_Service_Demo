@@ -9,6 +9,7 @@ import { authRouter } from './routes/auth';
 import { dashboardRouter } from './routes/dashboard';
 import { menusRouter } from './routes/menus';
 import { ordersRouter } from './routes/orders';
+import { printBridgeRouter } from './routes/printBridge';
 import { shiftsRouter } from './routes/shifts';
 import { stockRouter } from './routes/stock';
 
@@ -31,6 +32,7 @@ export function createApp() {
   app.use('/api/stock', stockRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/print-bridge', printBridgeRouter);
   app.use('/api', notFoundHandler);
 
   // Production: serve the built Vue app from the same origin (no CORS, simple LIFF setup).

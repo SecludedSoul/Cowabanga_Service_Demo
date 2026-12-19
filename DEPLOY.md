@@ -34,6 +34,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `REJECT_REQUIRES_CLOCK_IN` | Optional, default off. Set `true` to let only kitchen staff who are clocked in today reject an order (managers and owners are exempt). Off for now because shifts are not used yet. Turning it on needs no code change, only a restart. |
 | `LINE_KITCHEN_PUSH` | Optional, default **off (paused)**. `true` sends the LINE text to the kitchen for every new order. Paused on 2026-12-15 because the free LINE plan allows only 300 messages a month; it will be reworked with the LINE Official Account project. Turning it on needs no code change, only a restart. Staff sign-in and account linking through LIFF do not depend on it. |
 | `PRINTER_HOST`, `PRINTER_PORT` | **Leave empty on Railway.** Only for a server running inside the shop network (prints kitchen tickets and receipts over raw TCP, default port 9100). Railway cannot reach a printer in the shop; a Print Bridge is planned for that. |
+| `PRINT_BRIDGE_TOKEN` | Optional. Secret (24+ characters) shared with the Print Bridge program in the shop; set = production prints through the bridge. Never paste it into chat or git. |
 | `RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`, `RECEIPT_BRANCH` | Receipt header (address lines separated by `\|`, branch default `Head Office`). Keep the real values in the server's env only, never in git. |
 | `RECEIPT_TEST_BANNER` | Default on: every receipt says "TEST PRINT - NOT A TAX INVOICE". Set `false` only after the Revenue Department has approved the POS for abbreviated tax invoices. |
 | `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
@@ -47,6 +48,13 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 4. Menu photos: put real files in `client/public/images/menu/` and set each item's image in `/menu-stock` (Edit details → Image URL, e.g. `/images/menu/margherita.jpg`).
 5. LINE LIFF settings that matter (found while linking staff on 2026-12-15): the LIFF app's **Endpoint URL** is exactly the site root (`https://<your service>.up.railway.app/`, same host, https), the **LINE Login channel is Published** (roles do not matter once it is), the LIFF app has the **openid** scope, and `VITE_LINE_LIFF_ID` is the full LIFF id (changing it needs a redeploy because it is read at build time). Staff open `https://liff.line.me/<LIFF id>/liff/orders` inside LINE every time (after the one-time invite); never use the plain site address for staff, and never paste an invite link into chat.
 6. LINE (staff screens): you only need a **LINE Login channel with a LIFF app** for staff sign-in and linking; the Messaging API / Official Account is NOT needed while the kitchen message is paused (it is only used for the HeadShift clock-in approval message, optional). Set the LIFF app's **Endpoint URL to the site root** `https://<your-domain>` (not a `/liff/...` page). The messages the server sends contain `https://liff.line.me/<LIFF id>/liff/orders`, and LINE appends that path to the endpoint URL. Check on a real phone that the link opens the kitchen page inside LINE.
+
+## Print Bridge (receipts and kitchen tickets in production)
+
+1. On the shop computer (for now the shop Mac) copy `bridge/.env.example` to `bridge/.env` and fill it in: the site address, `PRINTER_HOST=192.168.1.242`, and a new token (`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`).
+2. In Railway Variables set `PRINT_BRIDGE_TOKEN` to the same token and the receipt header variables (`RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`); Railway redeploys. Do NOT set `PRINTER_HOST` on Railway.
+3. On the shop computer run `caffeinate -is npm run bridge` from the repo (Mac; elsewhere `npm run bridge`). It logs `connected to …` and every printed slip. Keep it running and the computer awake; when it is off, slips are skipped and the shop keeps working.
+4. The POS shows the **Receipts** button while the bridge is connected.
 
 ## After each deploy
 
