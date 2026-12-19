@@ -8,6 +8,7 @@ import { HttpError } from '../lib/http';
 import { prisma } from '../lib/prisma';
 import { bangkokDayRange } from '../lib/time';
 import type { OrderDto } from './orders';
+import { bridgeConfigured, bridgeConnected, dispatchToBridge } from './printBridge';
 
 /**
  * Slips printed on the shop's thermal printer (Xprinter XP-C300H, ESC/POS over raw TCP port 9100):
@@ -15,12 +16,17 @@ import type { OrderDto } from './orders';
  *    the printer beeps on every cut, so everyone hears that a new order came in);
  *  - a RECEIPT when a bill is paid (Pay Now, or Mark paid for a Pay Later bill), and on demand from the POS (reprint,
  *    today's bills only).
- * The server opens the TCP connection itself, so this only works when the server runs inside the shop network
- * (PRINTER_HOST set). On Railway PRINTER_HOST is not set and nothing is printed; a Print Bridge will carry the same bytes
- * later. Printing never fails or delays an order: automatic prints are queued and errors are only logged.
+ * Direct: the server opens the TCP connection itself (only when it runs inside the shop network, PRINTER_HOST set).
+ * Production (Railway): the same bytes go through the Print Bridge (services/printBridge.ts, bridge/index.mjs). Printing never fails or delays an order: automatic prints are queued and errors are only logged.
  */
 
-export const printingEnabled = () => Boolean(env.printerHost);
+/**
+ * Two ways to reach the printer: DIRECT (this server is inside the shop LAN, PRINTER_HOST set) or through the PRINT
+ * BRIDGE (production on Railway: PRINT_BRIDGE_TOKEN set and a bridge program in the shop connected). Direct wins if both.
+ */
+const automaticPrinting = () => Boolean(env.printerHost) || bridgeConfigured();
+/** Whether a slip can be printed right now (drives the POS Receipts button). */
+export const printingEnabled = () => Boolean(env.printerHost) || bridgeConnected();
 
 // ---- transport -------------------------------------------------------------------------------------------------
 
@@ -59,8 +65,14 @@ function send(bytes: Buffer): Promise<void> {
 }
 
 function printerProblem(e: unknown): string {
+  if (!env.printerHost) return `Print bridge: ${(e as Error)?.message ?? 'unknown error'}`;
   const code = (e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? 'unknown';
   return `The printer (${env.printerHost}) did not answer [${code}]: check that it is switched on, has paper and is on the shop network`;
+}
+
+/** Send a slip by whichever way is set up (see automaticPrinting). */
+function deliver(bytes: Buffer, label: string): Promise<void> {
+  return env.printerHost ? send(bytes) : dispatchToBridge(bytes, label);
 }
 
 // ---- formatting helpers ----------------------------------------------------------------------------------------
@@ -147,10 +159,10 @@ export function buildKitchenTicket(order: OrderDto): Buffer | null {
 
 /** Automatic: right after an order with kitchen items is sent. Never throws. */
 export function printKitchenTicket(order: OrderDto): void {
-  if (!printingEnabled()) return;
+  if (!automaticPrinting()) return;
   const bytes = buildKitchenTicket(order);
   if (!bytes) return;
-  send(bytes).catch((e) => console.error(`[print] kitchen ticket #${order.orderNumber} failed: ${printerProblem(e)}`));
+  deliver(bytes, `kitchen ticket #${order.orderNumber}`).catch((e) => console.error(`[print] kitchen ticket #${order.orderNumber} failed: ${printerProblem(e)}`));
 }
 
 // ---- receipt ---------------------------------------------------------------------------------------------------
@@ -268,21 +280,22 @@ export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, rep
 
 /** Automatic: right after a bill is paid. Never throws. */
 export function printReceiptAfterPayment(orderId: string): void {
-  if (!printingEnabled()) return;
+  if (!automaticPrinting()) return;
   loadPaidBill(orderId)
-    .then((bill) => (bill.members.length ? send(buildReceipt(bill, null)) : undefined))
+    .then((bill) => (bill.members.length ? deliver(buildReceipt(bill, null), `receipt #${bill.members.map((o) => o.orderNumber).join('+')}`) : undefined))
     .catch((e) => console.error(`[print] receipt for order ${orderId} failed: ${e instanceof HttpError ? e.message : printerProblem(e)}`));
 }
 
 /** POST /orders/:id/receipt — the cashier reprints the receipt of a bill paid today. Waits for the printer and reports. */
 export async function reprintReceipt(orderId: string): Promise<{ orderNumbers: string[] }> {
-  if (!printingEnabled()) throw new HttpError(503, 'Printing is not set up on this server (no printer address)');
+  if (!env.printerHost && !bridgeConfigured()) throw new HttpError(503, 'Printing is not set up on this server');
+  if (!printingEnabled()) throw new HttpError(503, 'The print bridge in the shop is not connected: check that the shop computer is on and running the bridge');
   const bill = await loadPaidBill(orderId);
   const { start, end } = bangkokDayRange();
   if (!bill.head || bill.head.createdAt < start || bill.head.createdAt >= end) throw new HttpError(409, "Only today's receipts can be printed again");
   if (!bill.members.length) throw new HttpError(409, 'This bill is not paid yet: its receipt prints when it is paid');
   try {
-    await send(buildReceipt(bill, new Date()));
+    await deliver(buildReceipt(bill, new Date()), `reprint #${bill.members.map((o) => o.orderNumber).join('+')}`);
   } catch (e) {
     throw new HttpError(503, printerProblem(e));
   }

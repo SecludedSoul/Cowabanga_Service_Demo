@@ -7,6 +7,7 @@
     "dev": "concurrently -k -n api,web -c yellow,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "start": "node server/dist/index.js",
+    "bridge": "node bridge/index.mjs",
     "migrate:deploy": "cd server && npx prisma migrate deploy",
     "typecheck": "npm --prefix client run typecheck && npm --prefix server run typecheck"
   },

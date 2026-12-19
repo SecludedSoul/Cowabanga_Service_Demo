@@ -56,11 +56,26 @@ const methods: Array<{ key: PaymentMethod; label: string }> = [
 ];
 
 // --- shop printer: the Receipts button (reprint today's receipts) shows only when this server can print ---
+// On Railway printing goes through the Print Bridge in the shop, which can come and go: ask again every minute and on return.
 const canPrint = ref(false);
 const receiptsOpen = ref(false);
-api<{ enabled: boolean }>('/orders/printer')
-  .then((r) => (canPrint.value = r.enabled))
-  .catch(() => (canPrint.value = false));
+function checkPrinter() {
+  api<{ enabled: boolean }>('/orders/printer')
+    .then((r) => (canPrint.value = r.enabled))
+    .catch(() => (canPrint.value = false));
+}
+checkPrinter();
+const printerTimer = window.setInterval(() => {
+  if (!document.hidden) checkPrinter();
+}, 60_000);
+const onPrinterVisible = () => {
+  if (!document.hidden) checkPrinter();
+};
+document.addEventListener('visibilitychange', onPrinterVisible);
+onBeforeUnmount(() => {
+  window.clearInterval(printerTimer);
+  document.removeEventListener('visibilitychange', onPrinterVisible);
+});
 
 // --- clock (Asia/Bangkok) ---
 const clock = ref(bangkokClock());
