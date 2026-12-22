@@ -264,10 +264,12 @@ export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, rep
   }
   p.line(isDelivery ? 'Qty Item' : leftRight('Qty Item', 'Amount')).lines(itemRows).rule();
   p.line(`Items: ${count}   Qty: ${qty}`);
+  // VAT breakdown first, then the total (owner's wish 2026-12-22, same order as the receipt approved on paper on 2026-12-20).
+  p.line(leftRight('Subtotal (before VAT)', money(beforeVat.toNumber())));
+  p.line(leftRight('VAT 7%', money(vat.toNumber())));
+  p.rule();
   p.bold(true).size(1, 2).line(leftRight(isDelivery ? 'TOTAL (app price)' : 'TOTAL', money(total.toNumber()))).size(1, 1).bold(false);
   p.line('  (VAT included)');
-  p.line(leftRight('  Value before VAT', money(beforeVat.toNumber())));
-  p.line(leftRight('  VAT 7%', money(vat.toNumber())));
   p.rule();
   const method = first.paymentMethod === 'DELIVERY' ? `Delivery (${platformLabel(first.deliveryPlatform)})` : METHOD_LABEL[first.paymentMethod];
   p.line(leftRight(`Paid by ${method}`, money(total.toNumber())));
