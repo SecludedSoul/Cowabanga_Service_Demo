@@ -140,7 +140,7 @@ Every create / update / delete here writes an audit log entry.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Menu & Stock menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 12 tables, 10 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 14 tables, 13 migrations; idempotent demo seed (not run in production).
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
