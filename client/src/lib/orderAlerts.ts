@@ -101,7 +101,7 @@ function beep(c: AudioContext, freq: number, t: number, length: number) {
 }
 
 /**
- * New-order sound: three rounds of a rising two-tone beep (about 2.4 s), loud and sharp enough to be heard over the oven
+ * New-order sound: three rounds of a rising two-tone beep with held tones (about 3.2 s; lengthened on request 2026-12-23), loud and sharp enough to be heard over the oven
  * and the extractor fan. `reminder` = a faster, higher four-beep pattern for an order still waiting for Accept, so staff
  * can tell "new" from "still waiting" without looking.
  */
@@ -112,9 +112,9 @@ function chime(reminder = false): boolean {
   if (reminder) {
     [0, 0.6].forEach((offset) => [0, 0.14, 0.28, 0.42].forEach((d) => beep(c, 2093, t0 + offset + d, 0.1)));
   } else {
-    [0, 0.8, 1.6].forEach((offset) => {
-      beep(c, 1568, t0 + offset, 0.22);
-      beep(c, 2093, t0 + offset + 0.27, 0.32);
+    [0, 1.1, 2.2].forEach((offset) => {
+      beep(c, 1568, t0 + offset, 0.35);
+      beep(c, 2093, t0 + offset + 0.4, 0.55);
     });
   }
   lastSoundAt = Date.now();
