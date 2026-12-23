@@ -27,18 +27,22 @@ interface Bill {
   total: number;
   method: string;
   ref: string | null;
-  itemCount: number;
+  itemCount: number | null;
+  /** Split pay: this entry is one part of the bill (its own receipt), printed from /orders/payments/:id/receipt. */
+  part: number | null;
+  paymentId: string | null;
 }
+const METHOD: Record<string, string> = { CASH: 'Cash', PROMPTPAY: 'PromptPay', CARD: 'Card' };
 
 // One entry per bill (orders added to a bill are paid and printed together). Voided / rejected orders are not on a receipt.
 const bills = computed<Bill[]>(() => {
   const byBill = new Map<string, Order[]>();
   for (const o of orders.value) {
-    if (o.paymentStatus !== 'PAID' || o.orderStatus === 'CANCELLED' || o.orderStatus === 'REJECTED' || o.orderStatus === 'REJECT_PENDING') continue;
+    if (o.paymentStatus !== 'PAID' || o.paymentMethod === 'SPLIT' || o.orderStatus === 'CANCELLED' || o.orderStatus === 'REJECTED' || o.orderStatus === 'REJECT_PENDING') continue;
     const key = o.billOrderId ?? o.id;
     byBill.set(key, [...(byBill.get(key) ?? []), o]);
   }
-  return [...byBill.entries()]
+  const whole: Bill[] = [...byBill.entries()]
     .map(([key, members]) => {
       const sorted = [...members].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const paidAt = sorted.reduce((t, o) => (o.paidAt && o.paidAt > t ? o.paidAt : t), sorted[0].paidAt ?? sorted[0].createdAt);
@@ -50,9 +54,25 @@ const bills = computed<Bill[]>(() => {
         method: orderMethodLabel(sorted[0]),
         ref: sorted[0].externalOrderRef,
         itemCount: sorted.reduce((s, o) => s + o.items.filter((i) => !i.parentItemId).reduce((q, i) => q + i.quantity, 0), 0),
+        part: null,
+        paymentId: null,
       };
-    })
-    .sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+    });
+  // Bills paid with Split pay: one receipt per part (each person's own items), also while the rest is still unpaid.
+  const parts = orders.value.flatMap((o) =>
+    o.payments.map((p) => ({
+      key: p.id,
+      numbers: [o.orderNumber],
+      paidAt: p.paidAt,
+      total: p.amount,
+      method: METHOD[p.method] ?? p.method,
+      ref: null,
+      itemCount: null,
+      part: p.part,
+      paymentId: p.id,
+    })),
+  );
+  return [...whole, ...parts].sort((a, b) => b.paidAt.localeCompare(a.paidAt));
 });
 
 onMounted(async () => {
@@ -70,8 +90,8 @@ async function reprint(b: Bill) {
   printing.value = b.key;
   message.value = null;
   try {
-    await api(`/orders/${b.key}/receipt`, { method: 'POST' });
-    message.value = { kind: 'ok', text: `Receipt for #${b.numbers.join(', #')} sent to the printer` };
+    await api(b.paymentId ? `/orders/payments/${b.paymentId}/receipt` : `/orders/${b.key}/receipt`, { method: 'POST' });
+    message.value = { kind: 'ok', text: `Receipt for #${b.numbers.join(', #')}${b.part ? ` part ${b.part}` : ''} sent to the printer` };
   } catch (e) {
     message.value = { kind: 'error', text: err(e) };
   } finally {
@@ -106,9 +126,9 @@ async function reprint(b: Bill) {
         <p v-else-if="!bills.length" class="text-dark-on-surface-variant">No paid bills today.</p>
         <article v-for="b in bills" :key="b.key" class="p-gutter-md rounded-xl bg-dark-surface border border-dark-outline-variant flex items-center justify-between gap-gutter-md">
           <div class="flex flex-col min-w-0">
-            <span class="font-headline text-title-lg tabular-nums truncate">#{{ b.numbers.join(' + #') }}</span>
+            <span class="font-headline text-title-lg tabular-nums truncate">#{{ b.numbers.join(' + #') }}<span v-if="b.part" class="font-label text-label-md text-brand-yellow"> · Split part {{ b.part }}</span></span>
             <span class="font-label text-label-md text-dark-on-surface-variant">
-              Paid {{ bangkokClock(new Date(b.paidAt)) }} · {{ b.method }}<template v-if="b.ref"> · {{ b.ref }}</template> · {{ b.itemCount }} item{{ b.itemCount === 1 ? '' : 's' }}
+              Paid {{ bangkokClock(new Date(b.paidAt)) }} · {{ b.method }}<template v-if="b.ref"> · {{ b.ref }}</template><template v-if="b.itemCount !== null"> · {{ b.itemCount }} item{{ b.itemCount === 1 ? '' : 's' }}</template>
             </span>
           </div>
           <div class="flex items-center gap-gutter-sm shrink-0">

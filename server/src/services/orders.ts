@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import type { Order, OrderItem, PaymentMethod, PizzaSize, User } from '@prisma/client';
+import type { Order, PaymentMethod, PizzaSize } from '@prisma/client';
 import { normalizeLineNote, normalizeOrderRef, platformForPayment, requireAppTotal } from '../lib/deliveryPlatforms';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/http';
@@ -10,26 +10,24 @@ import { bangkokDateString, shiftDateValue } from '../lib/time';
 import { COUNTER_REJECT_RESOLUTIONS, KITCHEN_REJECT_REASONS, type CounterRejectResolution, type KitchenRejectReason } from '../lib/rejectReasons';
 import { deductStockFifo, restoreOrderStock, type StockWarning } from './fifo';
 import { notifyKitchenOfOrder } from './kitchenNotify';
-import { printKitchenTicket, printReceiptAfterPayment } from './printing';
+import { printKitchenTicket, printReceiptAfterPayment, printSplitReceipt } from './printing';
 import { broadcast } from './sse';
 
 const orderInclude = {
-  items: { orderBy: { menuNameSnapshot: 'asc' } },
+  // paymentItems: what split pay already paid of each line (empty unless the bill is being paid in parts).
+  items: { orderBy: { menuNameSnapshot: 'asc' }, include: { paymentItems: { select: { quantity: true, amount: true } } } },
   cashier: { select: { displayName: true } },
   kitchenAcceptedBy: { select: { displayName: true } },
   rejectedBy: { select: { displayName: true } },
   rejectConfirmedBy: { select: { displayName: true } },
   billOrder: { select: { orderNumber: true } },
+  // Split pay parts of the bill (only on the bill's first order).
+  payments: { orderBy: { paidAt: 'asc' }, select: { id: true, method: true, amount: true, paidAt: true, cashier: { select: { displayName: true } } } },
 } satisfies Prisma.OrderInclude;
 
-type OrderWithRelations = Order & {
-  items: OrderItem[];
-  cashier: Pick<User, 'displayName'>;
-  kitchenAcceptedBy: Pick<User, 'displayName'> | null;
-  rejectedBy: Pick<User, 'displayName'> | null;
-  rejectConfirmedBy: Pick<User, 'displayName'> | null;
-  billOrder: Pick<Order, 'orderNumber'> | null;
-};
+type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+
+const paidQuantityOf = (i: { paymentItems: Array<{ quantity: number }> }) => i.paymentItems.reduce((s, p) => s + p.quantity, 0);
 
 /** JSON shape sent to clients (Decimals -> numbers). */
 export function toOrderDto(o: OrderWithRelations) {
@@ -65,6 +63,10 @@ export function toOrderDto(o: OrderWithRelations) {
     rejectConfirmedByName: o.rejectConfirmedBy?.displayName ?? null,
     rejectConfirmedAt: o.rejectConfirmedAt,
     paidAt: o.paidAt,
+    // Split pay: what has been paid of this order so far (0 for an order paid in one go or not paid yet).
+    paidAmount: o.items.reduce((s, i) => s + i.paymentItems.reduce((t, p) => t + p.amount.toNumber(), 0), 0),
+    // Split pay parts of the bill, on the bill's first order only (part = 1, 2, 3 … in the order they were paid).
+    payments: o.payments.map((p, n) => ({ id: p.id, part: n + 1, method: p.method, amount: p.amount.toNumber(), paidAt: p.paidAt, cashierName: p.cashier.displayName })),
     voidedAt: o.voidedAt,
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
@@ -80,6 +82,8 @@ export function toOrderDto(o: OrderWithRelations) {
       unitPrice: i.unitPriceSnapshot.toNumber(),
       quantity: i.quantity,
       lineTotal: i.lineTotal.toNumber(),
+      // Split pay: how many of this line are already paid (0..quantity).
+      paidQuantity: paidQuantityOf(i),
     })),
   };
 }
@@ -442,6 +446,9 @@ export async function markPaid(orderId: string, method: PaymentMethod, platform?
   const paidIds = await prisma.$transaction(async (tx) => {
     // Same lock as addToBill: items cannot be added to the bill while it is being paid.
     await tx.$queryRaw`SELECT id FROM orders WHERE id = ${headId} FOR UPDATE`;
+    if (await tx.payment.count({ where: { billOrderId: headId } })) {
+      throw new HttpError(409, 'Part of this bill was already paid with Split pay: use Split pay to pay the rest');
+    }
     const members = await tx.order.findMany({
       where: { OR: [{ id: headId }, { billOrderId: headId }] },
       select: { id: true, orderNumber: true, paymentStatus: true, orderStatus: true, paymentMethod: true, subtotal: true, totalAmount: true, externalOrderRef: true },
@@ -483,6 +490,102 @@ export async function markPaid(orderId: string, method: PaymentMethod, platform?
   return { order: dtos.find((d) => d.id === orderId) ?? (await loadOrderDto(orderId)), orders: dtos };
 }
 
+// ---- Split pay ------------------------------------------------------------------------------------------------
+// People at one table pay for their own items. Each part (a Payment) covers chosen lines and quantities of the bill
+// (e.g. 2 of 4 waters); a pizza's add-ons are always paid with it. The bill's orders stay UNPAID until every payable line
+// is paid, then they all become PAID with method SPLIT (settleSplitBill). Delivery bills are paid through the app: no split.
+
+export type SplitMethod = 'CASH' | 'PROMPTPAY' | 'CARD';
+export interface SplitLineInput {
+  orderItemId: string;
+  quantity: number;
+}
+
+const billMembersWithPaid = (tx: Prisma.TransactionClient, headId: string) =>
+  tx.order.findMany({
+    where: { OR: [{ id: headId }, { billOrderId: headId }] },
+    include: { items: { include: { paymentItems: { select: { quantity: true, amount: true } } } } },
+    orderBy: { createdAt: 'asc' },
+  });
+
+/**
+ * When a bill paid in parts has nothing left to pay, mark its payable orders PAID (method SPLIT, paid_at = the last part).
+ * Also called after a void or a confirmed rejection, which can leave only paid lines behind. Returns the orders it changed.
+ */
+async function settleSplitBill(tx: Prisma.TransactionClient, headId: string): Promise<string[]> {
+  const last = await tx.payment.findFirst({ where: { billOrderId: headId }, orderBy: { paidAt: 'desc' }, select: { paidAt: true } });
+  if (!last) return [];
+  const members = await billMembersWithPaid(tx, headId);
+  if (members.some((m) => m.orderStatus === 'REJECT_PENDING')) return [];
+  const payable = members.filter((m) => m.paymentStatus === 'UNPAID' && !NOT_PAYABLE.includes(m.orderStatus));
+  if (!payable.length || !payable.every((m) => m.items.every((i) => paidQuantityOf(i) >= i.quantity))) return [];
+  for (const m of payable) {
+    await tx.order.updateMany({
+      where: { id: m.id, paymentStatus: 'UNPAID' },
+      data: { paymentStatus: 'PAID', paymentMethod: 'SPLIT', deliveryPlatform: null, externalOrderRef: null, totalAmount: m.subtotal, paidAt: last.paidAt },
+    });
+  }
+  return payable.map((m) => m.id);
+}
+
+/** POST /orders/:id/split-pay — pay part of a bill (the id may be any order of the bill). Prints that part's receipt. */
+export async function splitPay(orderId: string, method: SplitMethod, lines: SplitLineInput[], cashierId: string) {
+  const target = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, billOrderId: true } });
+  if (!target) throw new HttpError(404, 'Order not found');
+  const headId = target.billOrderId ?? target.id;
+
+  const paymentId = await prisma.$transaction(async (tx) => {
+    // Same lock as markPaid / addToBill: one payment of a bill at a time.
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${headId} FOR UPDATE`;
+    const members = await billMembersWithPaid(tx, headId);
+    const waiting = members.find((m) => m.orderStatus === 'REJECT_PENDING');
+    if (waiting) throw new HttpError(409, `#${waiting.orderNumber} was rejected by the kitchen: confirm or send it back before taking payment`);
+    const payable = members.filter((m) => m.paymentStatus === 'UNPAID' && !NOT_PAYABLE.includes(m.orderStatus));
+    if (!payable.length) throw new HttpError(409, 'This bill is already paid');
+    if (payable.some((m) => m.paymentMethod === 'DELIVERY')) throw new HttpError(400, 'A Delivery order is paid through the app: Split pay is not available');
+
+    const items = new Map(payable.flatMap((m) => m.items.map((i) => [i.id, i] as const)));
+    const wanted = new Map<string, number>();
+    for (const l of lines) wanted.set(l.orderItemId, (wanted.get(l.orderItemId) ?? 0) + l.quantity);
+
+    const rows: Array<{ orderItemId: string; quantity: number; amount: Prisma.Decimal }> = [];
+    const take = (i: (typeof payable)[number]['items'][number], q: number) => {
+      const left = i.quantity - paidQuantityOf(i);
+      if (q > left) throw new HttpError(409, `${i.menuNameSnapshot}: only ${left} left to pay (someone may have paid it meanwhile)`);
+      // The last units of a line take whatever is left of its amount, so the parts always add up to the line exactly.
+      const paidSoFar = i.paymentItems.reduce((s, p) => s.add(p.amount), new Prisma.Decimal(0));
+      const amount = q === left ? i.lineTotal.sub(paidSoFar) : i.lineTotal.div(i.quantity).mul(q).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      rows.push({ orderItemId: i.id, quantity: q, amount });
+    };
+    for (const [id, q] of wanted) {
+      const i = items.get(id);
+      if (!i) throw new HttpError(400, 'An item is not on this bill or can no longer be paid: refresh and try again');
+      if (i.parentItemId) throw new HttpError(400, 'Choose the pizza: its add-ons are paid together with it');
+      take(i, q);
+      for (const addOn of [...items.values()].filter((a) => a.parentItemId === id)) take(addOn, q);
+    }
+    const amount = rows.reduce((s, r) => s.add(r.amount), new Prisma.Decimal(0));
+    if (amount.lte(0)) throw new HttpError(400, 'Choose at least one item to pay');
+
+    const payment = await tx.payment.create({ data: { billOrderId: headId, method, amount, cashierId, items: { create: rows } } });
+    await settleSplitBill(tx, headId);
+    return payment.id;
+  });
+
+  const members = await prisma.order.findMany({ where: { OR: [{ id: headId }, { billOrderId: headId }] }, include: orderInclude, orderBy: { createdAt: 'asc' } });
+  const dtos = members.map(toOrderDto);
+  dtos.forEach((d) => publish(d, 'order.updated'));
+  printSplitReceipt(paymentId); // this part's receipt (only when printing is set up)
+  const head = dtos.find((d) => d.id === headId);
+  const payment = head?.payments.find((p) => p.id === paymentId) ?? null;
+  return { payment, orders: dtos, billPaid: dtos.every((d) => d.paymentStatus !== 'UNPAID' || NOT_PAYABLE.includes(d.orderStatus)) };
+}
+
+/** Publish the orders a split bill settled after a void / confirmed rejection. */
+async function publishSettled(ids: string[]) {
+  for (const id of ids) publish(await loadOrderDto(id), 'order.updated');
+}
+
 /** Hand-over to the customer. Requires READY; payment may still be UNPAID (customer pays after service). */
 export async function completeOrder(orderId: string) {
   const result = await prisma.order.updateMany({
@@ -509,7 +612,7 @@ export async function completeOrder(orderId: string) {
  * correcting stock is a deliberate MANUAL_ADJUST by a manager.
  */
 export async function voidOrder(orderId: string, actorId: string, reason: string, returnStock: boolean) {
-  await prisma.$transaction(async (tx) => {
+  const settled = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new HttpError(404, 'Order not found');
     if (order.paymentStatus === 'VOID') throw new HttpError(409, 'Order is already void');
@@ -544,12 +647,17 @@ export async function voidOrder(orderId: string, actorId: string, reason: string
           previousPaymentStatus: order.paymentStatus,
           stockReturned: returnStock,
           stockRowsRestored,
+          // Split pay: what of this order was already paid in parts (refund by hand).
+          splitPaid: (await tx.paymentItem.aggregate({ where: { orderItem: { orderId } }, _sum: { amount: true } }))._sum.amount?.toString() ?? '0',
         },
       },
     });
+    // A bill paid in parts may now have nothing left to pay.
+    return settleSplitBill(tx, order.billOrderId ?? order.id);
   });
   const dto = await loadOrderDto(orderId);
   publish(dto, 'order.updated');
+  await publishSettled(settled);
   return dto;
 }
 
@@ -582,6 +690,9 @@ export async function rejectOrder(orderId: string, actor: { id: string; role: st
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: { select: { needsKitchen: true } } } });
     if (!order) throw new HttpError(404, 'Order not found');
     if (!order.items.some((i) => i.needsKitchen)) throw new HttpError(409, 'Nothing in this order is made in the kitchen');
+    if (await tx.paymentItem.count({ where: { orderItem: { orderId } } })) {
+      throw new HttpError(409, 'Part of this order is already paid (Split pay): ask the counter before rejecting it');
+    }
     const moved = await tx.order.updateMany({
       where: { id: orderId, orderStatus: { in: ['NEW', 'PREPARING'] }, paymentStatus: { not: 'VOID' } },
       data: {
@@ -623,7 +734,7 @@ export async function rejectOrder(orderId: string, actor: { id: string; role: st
 export async function confirmReject(orderId: string, actor: { id: string }, resolution: CounterRejectResolution, note: string | null) {
   if (resolution === 'OTHER' && (note?.trim().length ?? 0) < 3) throw new HttpError(400, 'Write a short note when the outcome is "Other"');
 
-  await prisma.$transaction(async (tx) => {
+  const settled = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new HttpError(404, 'Order not found');
     if (order.orderStatus !== 'REJECT_PENDING') throw new HttpError(409, `Order is ${order.orderStatus}: there is no rejection to confirm`);
@@ -656,9 +767,12 @@ export async function confirmReject(orderId: string, actor: { id: string }, reso
         },
       },
     });
+    // The rest of a bill paid in parts may now be fully paid.
+    return settleSplitBill(tx, order.billOrderId ?? order.id);
   });
   const dto = await loadOrderDto(orderId);
   publish(dto, 'order.updated');
+  await publishSettled(settled);
   return dto;
 }
 
