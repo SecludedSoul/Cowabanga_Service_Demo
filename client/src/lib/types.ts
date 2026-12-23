@@ -2,7 +2,10 @@ export type UserRole = 'OWNER' | 'MANAGER' | 'ADMIN' | 'CASHIER' | 'STAFF';
 export type MenuCategory = 'SIGNATURE_PIZZA' | 'DRINK' | 'ADD_ON';
 export type OrderStatus = 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED' | 'REJECT_PENDING' | 'REJECTED';
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'VOID';
-export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD' | 'DELIVERY';
+/** SPLIT = the bill was paid in parts (Split pay): the real methods are in Order.payments. */
+export type PaymentMethod = 'CASH' | 'PROMPTPAY' | 'CARD' | 'DELIVERY' | 'SPLIT';
+/** Methods a single payment can use (SPLIT is only the label of a bill paid in parts). */
+export type SingleMethod = Exclude<PaymentMethod, 'SPLIT'>;
 /** RAW bought ingredient · PREP made in-house · RESALE bought and sold as-is · SUPPLY consumables (no expiry). */
 export type IngredientType = 'RAW' | 'PREP' | 'RESALE' | 'SUPPLY';
 export const INGREDIENT_TYPES: IngredientType[] = ['RAW', 'PREP', 'RESALE', 'SUPPLY'];
@@ -74,6 +77,18 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  /** Split pay: how many of this line are already paid (0..quantity). */
+  paidQuantity: number;
+}
+
+/** One part of a bill paid with Split pay (listed on the bill's first order). */
+export interface SplitPayment {
+  id: string;
+  part: number;
+  method: SingleMethod;
+  amount: number;
+  paidAt: string;
+  cashierName: string;
 }
 
 export interface Order {
@@ -108,6 +123,10 @@ export interface Order {
   kitchenAcceptedByName: string | null;
   voidReason: string | null;
   paidAt: string | null;
+  /** Split pay: what has been paid of this order so far (0 when paid in one go or not at all). */
+  paidAmount: number;
+  /** Split pay parts of the bill, on the bill's first order only. */
+  payments: SplitPayment[];
   createdAt: string;
   items: OrderItem[];
 }
@@ -239,7 +258,7 @@ export interface DashboardSummary {
     lowStockCount: number;
   };
   staff: { scheduled: number; clockedIn: number; verified: number; pending: number };
-  paymentMix: Array<{ method: PaymentMethod; amount: number; orders: number }>;
+  paymentMix: Array<{ method: SingleMethod; amount: number; orders: number }>;
   /** Delivery sales split by platform; platform null = older orders made before platforms were recorded. */
   deliveryBreakdown: Array<{ platform: string | null; label: string; amount: number; orders: number }>;
   topPizzas: Array<{ name: string; quantity: number; revenue: number }>;

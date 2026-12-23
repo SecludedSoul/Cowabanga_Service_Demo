@@ -14,14 +14,14 @@ export const platformLabel = (code: string | null | undefined) => DELIVERY_PLATF
 
 /** Payment method as shown on a ticket: "Delivery · Grab" (just "Delivery" for an older order with no platform). */
 export const methodLabel = (method: string, platform: string | null | undefined) =>
-  method === 'DELIVERY' && platform ? `Delivery · ${platformLabel(platform)}` : method;
+  method === 'DELIVERY' && platform ? `Delivery · ${platformLabel(platform)}` : method === 'SPLIT' ? 'Split pay' : method;
 
 /**
  * Method shown on an order card. An unpaid order made as Pay Later has no real method yet (the POS stores CASH as a
  * placeholder; it is chosen at "Mark paid"), so it reads "Pay later". Unpaid Delivery orders keep their Delivery label.
  */
-export const orderMethodLabel = (o: { paymentStatus: string; paymentMethod: string; deliveryPlatform: string | null }) =>
-  o.paymentStatus === 'UNPAID' && o.paymentMethod !== 'DELIVERY' ? 'Pay later' : methodLabel(o.paymentMethod, o.deliveryPlatform);
+export const orderMethodLabel = (o: { paymentStatus: string; paymentMethod: string; deliveryPlatform: string | null; paidAmount?: number }) =>
+  o.paymentStatus === 'UNPAID' && o.paymentMethod !== 'DELIVERY' ? ((o.paidAmount ?? 0) > 0 ? 'Part paid' : 'Pay later') : methodLabel(o.paymentMethod, o.deliveryPlatform);
 
 /** The price typed from the delivery app: a number above 0 with at most 2 decimals, else null (used by the POS before sending). */
 export function parseAppPrice(text: string): number | null {

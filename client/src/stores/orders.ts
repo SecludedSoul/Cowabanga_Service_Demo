@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api } from '@/lib/api';
-import type { Order, PaymentMethod } from '@/lib/types';
+import type { Order, PaymentMethod, SingleMethod, SplitPayment } from '@/lib/types';
 
 // In-flight orders, plus handed-over orders that still owe payment (pay-after-service).
 const isActive = (o: Order) =>
@@ -139,5 +139,12 @@ export const useOrdersStore = defineStore('orders', () => {
     (res.orders?.length ? res.orders : [res.order]).forEach((o) => upsert(o));
   }
 
-  return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, reject, confirmReject, returnToKitchen, pay };
+  /** Split pay: one person pays for their own items of a bill. Every order of the bill comes back updated. */
+  async function splitPay(id: string, paymentMethod: Exclude<SingleMethod, 'DELIVERY'>, items: Array<{ orderItemId: string; quantity: number }>) {
+    const res = await api<{ payment: SplitPayment | null; orders: Order[]; billPaid: boolean }>(`/orders/${id}/split-pay`, { body: { paymentMethod, items } });
+    res.orders.forEach((o) => upsert(o));
+    return res;
+  }
+
+  return { orders, byAge, connected, load, connect, disconnect, accept, markReady, complete, reject, confirmReject, returnToKitchen, pay, splitPay };
 });

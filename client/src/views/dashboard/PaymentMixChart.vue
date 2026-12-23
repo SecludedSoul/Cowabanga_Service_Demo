@@ -3,12 +3,12 @@ import { computed } from 'vue';
 import { Bar } from 'vue-chartjs';
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js';
 import { formatTHBLong } from '@/lib/format';
-import type { PaymentMethod } from '@/lib/types';
+import type { SingleMethod } from '@/lib/types';
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip);
 
 const props = defineProps<{
-  mix: Array<{ method: PaymentMethod; amount: number; orders: number }>;
+  mix: Array<{ method: SingleMethod; amount: number; orders: number }>;
   /** Delivery sales per platform, shown as indented lines under the Delivery row. */
   deliveryBreakdown?: Array<{ platform: string | null; label: string; amount: number; orders: number }>;
 }>();
@@ -17,7 +17,7 @@ const props = defineProps<{
 // Brand hues tuned for the dark card and checked with the dataviz palette validator:
 // #FFD000 (brand yellow) / #2BB3B3 (deep teal, lifted) / #B59A3E (olive gold, lifted) / #A78BFA (violet, for Delivery).
 // Only the lightness-band check flags #FFD000 itself; values are labelled directly + a table below.
-const META: Record<PaymentMethod, { label: string; color: string }> = {
+const META: Record<SingleMethod, { label: string; color: string }> = {
   PROMPTPAY: { label: 'PromptPay QR', color: '#FFD000' },
   CARD: { label: 'Credit / Debit Card', color: '#2BB3B3' },
   CASH: { label: 'Cash Counter', color: '#B59A3E' },

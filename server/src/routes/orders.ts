@@ -13,11 +13,12 @@ import {
   markPaid,
   rejectOrder,
   returnRejectedToKitchen,
+  splitPay,
   voidOrder,
 } from '../services/orders';
 import { KITCHEN_REASON_CODES, RESOLUTION_CODES } from '../lib/rejectReasons';
 import { addSseClient } from '../services/sse';
-import { printingEnabled, reprintReceipt } from '../services/printing';
+import { printingEnabled, reprintReceipt, reprintSplitReceipt } from '../services/printing';
 
 export const ordersRouter = Router();
 
@@ -108,6 +109,26 @@ ordersRouter.post('/:id/pay', requireRole([...COUNTER]), async (req, res) => {
     .object({ paymentMethod, deliveryPlatform, deliveryTotal, externalOrderRef })
     .parse(req.body);
   res.json(await markPaid(id, method, platform, { deliveryTotal: total, externalOrderRef: ref }));
+});
+
+// POST /api/orders/:id/split-pay  { paymentMethod, items: [{ orderItemId, quantity }] } — one person pays for their own items
+// of a bill (the id may be any order of the bill). Add-ons follow their pizza. When nothing is left to pay, the bill becomes
+// PAID (method SPLIT). Answer: { payment (this part), orders (every order of the bill), billPaid }.
+ordersRouter.post('/:id/split-pay', requireRole([...COUNTER]), async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const body = z
+    .object({
+      paymentMethod: z.enum(['CASH', 'PROMPTPAY', 'CARD']),
+      items: z.array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().min(1).max(99) })).min(1).max(100),
+    })
+    .parse(req.body);
+  res.json(await splitPay(id, body.paymentMethod, body.items, req.user!.id));
+});
+
+// POST /api/orders/payments/:paymentId/receipt — print one Split pay part again (paid today only). Waits for the printer.
+ordersRouter.post('/payments/:paymentId/receipt', requireRole([...COUNTER]), async (req, res) => {
+  const { paymentId } = z.object({ paymentId: z.string().uuid() }).parse(req.params);
+  res.json(await reprintSplitReceipt(paymentId));
 });
 
 // GET /api/orders/printer — whether this server can print (the POS shows the Receipts button only then).

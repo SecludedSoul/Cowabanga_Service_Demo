@@ -127,7 +127,7 @@ function platformLabel(platform: string | null): string {
   return platform ? (DELIVERY_PLATFORM_LABEL[platform as DeliveryPlatform] ?? platform) : 'Delivery';
 }
 
-const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', PROMPTPAY: 'PromptPay', CARD: 'Card', DELIVERY: 'Delivery' };
+const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', PROMPTPAY: 'PromptPay', CARD: 'Card', DELIVERY: 'Delivery', SPLIT: 'Split pay' };
 
 // ---- kitchen ticket --------------------------------------------------------------------------------------------
 
@@ -190,14 +190,24 @@ async function loadPaidBill(orderId: string) {
   return { headId, head, members };
 }
 
-export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, reprintAt: Date | null): Buffer {
-  const { members } = bill;
-  const first = members[0];
-  const isDelivery = members.length === 1 && first.paymentMethod === 'DELIVERY';
-  const total = members.reduce((s, o) => s.add(o.totalAmount), new Prisma.Decimal(0));
-  const vat = total.mul(7).div(107).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-  const beforeVat = total.sub(vat);
-  const paidAt = members.reduce((latest, o) => (o.paidAt && o.paidAt > latest ? o.paidAt : latest), first.paidAt ?? first.createdAt);
+/** What goes on a receipt: a whole bill (buildReceipt) or one part of a bill paid with Split pay (buildSplitReceipt). */
+interface ReceiptInput {
+  /** Orders listed in the header, and their lines (amounts = what this receipt charges for them). */
+  orderNumbers: string[];
+  linesPerOrder: SlipItem[][];
+  paidAt: Date;
+  cashierName: string;
+  total: Prisma.Decimal;
+  methodLabel: string;
+  delivery: { platform: string | null; ref: string | null } | null;
+  /** Split pay: "Split pay part 2 of bill #CB-1001" under the order line. */
+  partLine: string | null;
+}
+
+function renderReceipt(r: ReceiptInput, reprintAt: Date | null): Buffer {
+  const isDelivery = r.delivery !== null;
+  const vat = r.total.mul(7).div(107).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+  const beforeVat = r.total.sub(vat);
 
   const p = new EscPos();
   p.align('center');
@@ -209,18 +219,18 @@ export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, rep
   if (reprintAt) p.bold(true).line(`** REPRINT ${bangkokDateTime(reprintAt)} **`).bold(false);
   p.align('left').rule();
 
-  const orderNumbers = members.map((o) => o.orderNumber);
   p.line(leftRight('Doc no : (pending)', 'POS ID: (pending)'));
-  p.line(`Date   : ${bangkokDateTime(paidAt)}`);
-  const cashier = `Cashier: ${personName(first.cashier.displayName)}`.slice(0, 26);
-  if (orderNumbers.length === 1) p.line(leftRight(`Order  : ${orderNumbers[0]}`, cashier));
+  p.line(`Date   : ${bangkokDateTime(r.paidAt)}`);
+  const cashier = `Cashier: ${personName(r.cashierName)}`.slice(0, 26);
+  if (r.orderNumbers.length === 1) p.line(leftRight(`Order  : ${r.orderNumbers[0]}`, cashier));
   else {
-    p.lines(wrap(`Orders : ${orderNumbers.join(', ')}`, LINE_WIDTH));
+    p.lines(wrap(`Orders : ${r.orderNumbers.join(', ')}`, LINE_WIDTH));
     p.line(cashier);
   }
-  if (isDelivery) {
-    p.bold(true).line(`Delivery: ${platformLabel(first.deliveryPlatform)}`).bold(false);
-    if (first.externalOrderRef) p.line(`App order no: ${first.externalOrderRef}`);
+  if (r.partLine) p.bold(true).line(r.partLine).bold(false);
+  if (r.delivery) {
+    p.bold(true).line(`Delivery: ${platformLabel(r.delivery.platform)}`).bold(false);
+    if (r.delivery.ref) p.line(`App order no: ${r.delivery.ref}`);
   }
   p.rule();
 
@@ -239,19 +249,8 @@ export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, rep
   };
   let count = 0;
   let qty = 0;
-  for (const o of members) {
-    const groups = groupLines(
-      o.items.map((i) => ({
-        id: i.id,
-        parentItemId: i.parentItemId,
-        name: i.menuNameSnapshot,
-        quantity: i.quantity,
-        lineTotal: i.lineTotal.toNumber(),
-        note: i.note,
-        needsKitchen: i.needsKitchen,
-      })),
-    );
-    for (const g of groups) {
+  for (const lines of r.linesPerOrder) {
+    for (const g of groupLines(lines)) {
       count += 1;
       qty += g.main.quantity;
       const { name, flavours } = splitHalves(g.main.name);
@@ -268,16 +267,113 @@ export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, rep
   p.line(leftRight('Subtotal (before VAT)', money(beforeVat.toNumber())));
   p.line(leftRight('VAT 7%', money(vat.toNumber())));
   p.rule();
-  p.bold(true).size(1, 2).line(leftRight(isDelivery ? 'TOTAL (app price)' : 'TOTAL', money(total.toNumber()))).size(1, 1).bold(false);
+  p.bold(true).size(1, 2).line(leftRight(isDelivery ? 'TOTAL (app price)' : 'TOTAL', money(r.total.toNumber()))).size(1, 1).bold(false);
   p.line('  (VAT included)');
   p.rule();
-  const method = first.paymentMethod === 'DELIVERY' ? `Delivery (${platformLabel(first.deliveryPlatform)})` : METHOD_LABEL[first.paymentMethod];
-  p.line(leftRight(`Paid by ${method}`, money(total.toNumber())));
+  p.line(leftRight(`Paid by ${r.methodLabel}`, money(r.total.toNumber())));
   p.rule();
   p.align('center').line('Thank you!');
   if (env.receiptTestBanner) p.line().bold(true).line('*** TEST PRINT - NOT A TAX INVOICE ***').bold(false);
   p.align('left').cut(4);
   return p.bytes();
+}
+
+const slipItem = (i: { id: string; parentItemId: string | null; menuNameSnapshot: string; note: string | null; needsKitchen: boolean }, quantity: number, lineTotal: number): SlipItem => ({
+  id: i.id,
+  parentItemId: i.parentItemId,
+  name: i.menuNameSnapshot,
+  quantity,
+  lineTotal,
+  note: i.note,
+  needsKitchen: i.needsKitchen,
+});
+
+export function buildReceipt(bill: Awaited<ReturnType<typeof loadPaidBill>>, reprintAt: Date | null): Buffer {
+  const { members } = bill;
+  const first = members[0];
+  const isDelivery = members.length === 1 && first.paymentMethod === 'DELIVERY';
+  return renderReceipt(
+    {
+      orderNumbers: members.map((o) => o.orderNumber),
+      linesPerOrder: members.map((o) => o.items.map((i) => slipItem(i, i.quantity, i.lineTotal.toNumber()))),
+      paidAt: members.reduce((latest, o) => (o.paidAt && o.paidAt > latest ? o.paidAt : latest), first.paidAt ?? first.createdAt),
+      cashierName: first.cashier.displayName,
+      total: members.reduce((s, o) => s.add(o.totalAmount), new Prisma.Decimal(0)),
+      methodLabel: first.paymentMethod === 'DELIVERY' ? `Delivery (${platformLabel(first.deliveryPlatform)})` : METHOD_LABEL[first.paymentMethod],
+      delivery: isDelivery ? { platform: first.deliveryPlatform, ref: first.externalOrderRef } : null,
+      partLine: null,
+    },
+    reprintAt,
+  );
+}
+
+// ---- split pay receipt: one per part, only the lines (and quantities) that part paid --------------------------------
+
+async function loadSplitPayment(paymentId: string) {
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    include: {
+      cashier: { select: { displayName: true } },
+      billOrder: { select: { orderNumber: true } },
+      items: { include: { orderItem: { include: { order: { select: { orderNumber: true, createdAt: true } } } } } },
+    },
+  });
+  if (!payment) throw new HttpError(404, 'Payment not found');
+  const part = await prisma.payment.count({ where: { billOrderId: payment.billOrderId, paidAt: { lte: payment.paidAt } } });
+  return { payment, part };
+}
+
+export function buildSplitReceipt({ payment, part }: Awaited<ReturnType<typeof loadSplitPayment>>, reprintAt: Date | null): Buffer {
+  // Group the paid lines by order (oldest order first), keeping each order's line order (by name, as on the bill receipt).
+  const byOrder = new Map<string, { createdAt: Date; lines: SlipItem[] }>();
+  const sorted = [...payment.items].sort((a, b) => a.orderItem.menuNameSnapshot.localeCompare(b.orderItem.menuNameSnapshot));
+  for (const pi of sorted) {
+    const o = pi.orderItem.order;
+    const entry = byOrder.get(o.orderNumber) ?? { createdAt: o.createdAt, lines: [] };
+    entry.lines.push(slipItem(pi.orderItem, pi.quantity, pi.amount.toNumber()));
+    byOrder.set(o.orderNumber, entry);
+  }
+  const orders = [...byOrder.entries()].sort(([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime());
+  return renderReceipt(
+    {
+      orderNumbers: orders.map(([n]) => n),
+      linesPerOrder: orders.map(([, e]) => e.lines),
+      paidAt: payment.paidAt,
+      cashierName: payment.cashier.displayName,
+      total: payment.amount,
+      methodLabel: METHOD_LABEL[payment.method],
+      delivery: null,
+      partLine: `Split pay: part ${part} of bill #${payment.billOrder.orderNumber}`,
+    },
+    reprintAt,
+  );
+}
+
+/** Automatic: right after a part of a bill is paid with Split pay. Never throws. */
+export function printSplitReceipt(paymentId: string): void {
+  if (!automaticPrinting()) return;
+  loadSplitPayment(paymentId)
+    .then((p) => deliver(buildSplitReceipt(p, null), `receipt #${p.payment.billOrder.orderNumber} part ${p.part}`))
+    .catch((e) => console.error(`[print] split receipt ${paymentId} failed: ${e instanceof HttpError ? e.message : printerProblem(e)}`));
+}
+
+/** POST /orders/payments/:paymentId/receipt — reprint one part of a bill paid today. Waits for the printer and reports. */
+export async function reprintSplitReceipt(paymentId: string): Promise<{ orderNumber: string; part: number }> {
+  assertCanPrint();
+  const loaded = await loadSplitPayment(paymentId);
+  const { start, end } = bangkokDayRange();
+  if (loaded.payment.paidAt < start || loaded.payment.paidAt >= end) throw new HttpError(409, "Only today's receipts can be printed again");
+  try {
+    await deliver(buildSplitReceipt(loaded, new Date()), `reprint #${loaded.payment.billOrder.orderNumber} part ${loaded.part}`);
+  } catch (e) {
+    throw new HttpError(503, printerProblem(e));
+  }
+  return { orderNumber: loaded.payment.billOrder.orderNumber, part: loaded.part };
+}
+
+function assertCanPrint() {
+  if (!env.printerHost && !bridgeConfigured()) throw new HttpError(503, 'Printing is not set up on this server');
+  if (!printingEnabled()) throw new HttpError(503, 'The print bridge in the shop is not connected: check that the shop computer is on and running the bridge');
 }
 
 /** Automatic: right after a bill is paid. Never throws. */
@@ -290,12 +386,12 @@ export function printReceiptAfterPayment(orderId: string): void {
 
 /** POST /orders/:id/receipt — the cashier reprints the receipt of a bill paid today. Waits for the printer and reports. */
 export async function reprintReceipt(orderId: string): Promise<{ orderNumbers: string[] }> {
-  if (!env.printerHost && !bridgeConfigured()) throw new HttpError(503, 'Printing is not set up on this server');
-  if (!printingEnabled()) throw new HttpError(503, 'The print bridge in the shop is not connected: check that the shop computer is on and running the bridge');
+  assertCanPrint();
   const bill = await loadPaidBill(orderId);
   const { start, end } = bangkokDayRange();
   if (!bill.head || bill.head.createdAt < start || bill.head.createdAt >= end) throw new HttpError(409, "Only today's receipts can be printed again");
   if (!bill.members.length) throw new HttpError(409, 'This bill is not paid yet: its receipt prints when it is paid');
+  if (bill.members.some((o) => o.paymentMethod === 'SPLIT')) throw new HttpError(409, 'This bill was paid in parts (Split pay): print each part from its own line');
   try {
     await deliver(buildReceipt(bill, new Date()), `reprint #${bill.members.map((o) => o.orderNumber).join('+')}`);
   } catch (e) {

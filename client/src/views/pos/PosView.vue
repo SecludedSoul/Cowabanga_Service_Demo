@@ -7,6 +7,7 @@ import MenuCard from '@/components/MenuCard.vue';
 import CashModal from '@/components/CashModal.vue';
 import RejectReviewModal from '@/components/RejectReviewModal.vue';
 import ReceiptsModal from '@/components/ReceiptsModal.vue';
+import SplitPayModal from '@/components/SplitPayModal.vue';
 import { reasonLabel } from '@/lib/rejectReasons';
 import { useRejectAlarm } from '@/lib/orderAlerts';
 import { useScrollLockWhile } from '@/lib/scrollLock';
@@ -270,6 +271,20 @@ function settle(b: Bill) {
   }
 }
 const handOver = (o: Order) => run(o, () => orders.complete(o.id));
+
+// --- Split pay: each person pays for their own items (see SplitPayModal). Not for Delivery (paid through the app).
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const paidSoFar = (b: Bill) => round2(payableOf(b).reduce((s, o) => s + o.paidAmount, 0));
+const leftOnBill = (b: Bill) => round2(payableOf(b).reduce((s, o) => s + o.subtotal, 0) - paidSoFar(b));
+/** Part of the bill is already paid with Split pay: the rest is paid there too (one Mark paid would charge it twice). */
+const partPaid = (b: Bill) => paidSoFar(b) > 0;
+const canSplit = (b: Bill) => payableOf(b).length > 0 && !waitingReject(b) && !payableOf(b).some((o) => o.paymentMethod === 'DELIVERY');
+const splitKey = ref<string | null>(null);
+const splitBill = computed(() => (splitKey.value ? bills.value.find((b) => b.key === splitKey.value) ?? null : null));
+function onSplitPaid(info: { text: string; billPaid: boolean }) {
+  showToast('success', info.text, 8000);
+  if (info.billPaid) splitKey.value = null;
+}
 
 // --- orders the kitchen rejected: the cashier confirms (cancels) them or sends them back ---
 const pendingRejects = computed(() => orders.byAge.filter((o) => o.orderStatus === 'REJECT_PENDING'));
@@ -646,6 +661,8 @@ onBeforeUnmount(() => {
 
     <ReceiptsModal v-if="receiptsOpen" @close="receiptsOpen = false" />
 
+    <SplitPayModal v-if="splitBill" :members="splitBill.members" :bill-number="billNumber(splitBill)" @close="splitKey = null" @paid="onSplitPaid" />
+
     <CashModal v-if="cashFor" :total="cashFor.total" :title="cashFor.title" :confirm-label="cashFor.confirmLabel" @close="cashFor = null" @confirm="onCash" />
 
     <PizzaOptionsModal v-if="optionsFor" :menu="optionsFor" :pizzas="halfHalfFlavours" :add-ons="addOnItems" @close="optionsFor = null" @confirm="onOptions" />
@@ -695,6 +712,7 @@ onBeforeUnmount(() => {
               <ul class="text-body-md text-dark-on-surface-variant">
                 <li v-for="g in groupOrderItems(o.items)" :key="g.item.id">
                   {{ g.item.quantity }}× {{ g.item.name }}
+                  <span v-if="g.item.paidQuantity > 0 && o.paymentStatus === 'UNPAID'" class="font-label text-label-sm text-success">· {{ g.item.paidQuantity === g.item.quantity ? 'paid' : `${g.item.paidQuantity} paid` }}</span>
                   <span v-for="a in g.addOns" :key="a.id" class="block pl-gutter-md text-brand-yellow">+ {{ a.name }}</span>
                   <span v-if="g.item.note" class="block pl-gutter-md text-warning break-words">Note: {{ g.item.note }}</span>
                 </li>
@@ -724,6 +742,17 @@ onBeforeUnmount(() => {
             </div>
 
             <p v-if="waitingReject(b) && b.members.length > 1" class="font-body text-body-sm text-danger">Decide on the rejected order first, then take payment for the bill.</p>
+            <!-- Part of the bill was paid with Split pay: the rest is paid there too -->
+            <template v-else-if="!waitingReject(b) && payableOf(b).length && partPaid(b)">
+              <div class="flex items-center justify-between font-label text-label-md tabular-nums">
+                <span class="text-success uppercase">Paid {{ formatTHB(paidSoFar(b)) }}</span>
+                <span class="text-brand-yellow uppercase">Left {{ formatTHB(leftOnBill(b)) }}</span>
+              </div>
+              <button type="button" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg flex items-center justify-center gap-gutter-xs" @click="splitKey = b.key">
+                <span class="material-symbols-outlined" aria-hidden="true">call_split</span>
+                Split pay · pay the rest
+              </button>
+            </template>
             <template v-else-if="!waitingReject(b) && payableOf(b).length">
               <div class="grid gap-gutter-xs" :class="methodsFor(b).length === 4 ? 'grid-cols-4' : 'grid-cols-3'">
                 <button
@@ -760,6 +789,10 @@ onBeforeUnmount(() => {
               </div>
               <button type="button" :disabled="busyOrder === b.head.id || cannotSettle(b.head)" class="min-h-[48px] rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-lg disabled:opacity-50" @click="settle(b)">
                 {{ settleLabel(b.head) }}{{ payableOf(b).length > 1 && !cannotSettle(b.head) ? ` · whole bill ${formatTHB(payableOf(b).reduce((s, m) => s + m.subtotal, 0))}` : '' }}
+              </button>
+              <button v-if="canSplit(b)" type="button" class="min-h-[48px] rounded-full border border-brand-yellow text-brand-yellow font-label text-label-lg flex items-center justify-center gap-gutter-xs" @click="splitKey = b.key">
+                <span class="material-symbols-outlined" aria-hidden="true">call_split</span>
+                Split pay · each person pays their items
               </button>
             </template>
             <!-- The customer orders more: the extra items get their own kitchen ticket on this bill -->

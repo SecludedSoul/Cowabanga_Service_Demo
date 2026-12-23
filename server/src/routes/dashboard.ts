@@ -1,4 +1,4 @@
-import { Prisma, type IngredientType } from '@prisma/client';
+import { Prisma, type IngredientType, type PaymentMethod } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { toCsv } from '../lib/csv';
@@ -24,12 +24,35 @@ const billKey = (o: { id: string; billOrderId: string | null }) => o.billOrderId
 const billsIn = (rows: Array<{ id: string; billOrderId: string | null }>) => new Set(rows.map(billKey)).size;
 const sumOf = (rows: Array<{ totalAmount: Prisma.Decimal }>) => rows.reduce((s, r) => s.add(r.totalAmount), new Prisma.Decimal(0)).toNumber();
 
-/** Paid orders by paid_at (Bangkok day), VOID and REJECTED never count. */
-function paidBetween(start: Date, end: Date) {
-  return prisma.order.findMany({
-    where: { paymentStatus: 'PAID', orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
-    select: { id: true, billOrderId: true, paymentMethod: true, deliveryPlatform: true, totalAmount: true },
-  });
+type SaleRow = { id: string; billOrderId: string | null; paymentMethod: PaymentMethod; deliveryPlatform: string | null; totalAmount: Prisma.Decimal };
+
+/**
+ * Sales rows by paid time (Bangkok day), VOID and REJECTED never count:
+ *  - orders paid in one go, by their paid_at;
+ *  - bills paid in parts (Split pay): every part by its own time and method, one row per order it paid for, so a bill
+ *    paid by card and cash shows in both methods. Their orders (method SPLIT, or still UNPAID while parts are missing)
+ *    are not counted a second time.
+ */
+async function paidBetween(start: Date, end: Date): Promise<SaleRow[]> {
+  const [orders, parts] = await Promise.all([
+    prisma.order.findMany({
+      where: { paymentStatus: 'PAID', paymentMethod: { not: 'SPLIT' }, orderStatus: { not: 'REJECTED' }, paidAt: { gte: start, lt: end } },
+      select: { id: true, billOrderId: true, paymentMethod: true, deliveryPlatform: true, totalAmount: true },
+    }),
+    prisma.paymentItem.findMany({
+      where: { payment: { paidAt: { gte: start, lt: end } }, orderItem: { order: { paymentStatus: { not: 'VOID' }, orderStatus: { not: 'REJECTED' } } } },
+      select: { amount: true, paymentId: true, payment: { select: { method: true } }, orderItem: { select: { order: { select: { id: true, billOrderId: true } } } } },
+    }),
+  ]);
+  const split = new Map<string, SaleRow>();
+  for (const pi of parts) {
+    const o = pi.orderItem.order;
+    const key = `${pi.paymentId}:${o.id}`;
+    const row = split.get(key) ?? { id: o.id, billOrderId: o.billOrderId, paymentMethod: pi.payment.method, deliveryPlatform: null, totalAmount: new Prisma.Decimal(0) };
+    row.totalAmount = row.totalAmount.add(pi.amount);
+    split.set(key, row);
+  }
+  return [...orders, ...split.values()];
 }
 
 /** Sum of paid sales and the number of paid bills. */
@@ -109,8 +132,8 @@ dashboardRouter.get('/summary', async (req, res) => {
   const nameOf = new Map(menuNames.map((m) => [m.id, m.name]));
   const topPizzas = topIds.map(([id, t]) => ({ name: nameOf.get(id) ?? 'Unknown', quantity: Math.round(t.quantity * 100) / 100, revenue: Math.round(t.revenue * 100) / 100 }));
 
-  // --- payment mix (always all four methods, so the chart's series never change). A bill is paid with one method, so
-  // "orders" counts bills here too.
+  // --- payment mix (always all four methods, so the chart's series never change). "orders" counts bills; a bill paid in
+  // parts with two methods counts once under each.
   const paymentMix = (['PROMPTPAY', 'CARD', 'CASH', 'DELIVERY'] as const).map((method) => {
     const rows = sales.rows.filter((r) => r.paymentMethod === method);
     return { method, amount: sumOf(rows), orders: billsIn(rows) };
@@ -224,7 +247,11 @@ dashboardRouter.get('/summary', async (req, res) => {
 async function orderRows(start: Date, end: Date, withDate: boolean) {
   const orders = await prisma.order.findMany({
     where: { createdAt: { gte: start, lt: end } },
-    include: { items: true, cashier: { select: { displayName: true } }, billOrder: { select: { orderNumber: true } } },
+    include: {
+      items: { include: { paymentItems: { select: { amount: true, payment: { select: { id: true, method: true, paidAt: true, billOrderId: true } } } } } },
+      cashier: { select: { displayName: true } },
+      billOrder: { select: { orderNumber: true } },
+    },
     orderBy: { createdAt: 'asc' },
   });
   const dayOf = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' });
@@ -244,9 +271,24 @@ async function orderRows(start: Date, end: Date, withDate: boolean) {
     o.externalOrderRef ?? '',
     o.subtotal.toFixed(2),
     o.billOrder?.orderNumber ?? '',
+    splitSummary(o.items),
   ]);
 }
-const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform', 'App order code', 'Menu price THB', 'Added to bill'];
+
+/** Split pay: what this order's lines were paid with, per part ("Card 439.00; Cash 289.00"), in the order they were paid. */
+function splitSummary(items: Array<{ paymentItems: Array<{ amount: Prisma.Decimal; payment: { id: string; method: PaymentMethod; paidAt: Date } }> }>) {
+  const parts = new Map<string, { method: PaymentMethod; paidAt: Date; amount: Prisma.Decimal }>();
+  for (const pi of items.flatMap((i) => i.paymentItems)) {
+    const p = parts.get(pi.payment.id) ?? { method: pi.payment.method, paidAt: pi.payment.paidAt, amount: new Prisma.Decimal(0) };
+    p.amount = p.amount.add(pi.amount);
+    parts.set(pi.payment.id, p);
+  }
+  return [...parts.values()]
+    .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime())
+    .map((p) => `${p.method} ${p.amount.toFixed(2)}`)
+    .join('; ');
+}
+const CSV_HEAD = ['Order', 'Time (BKK)', 'Cashier', 'Items', 'Method', 'Payment', 'Status', 'Total THB', 'Void reason', 'Delivery platform', 'App order code', 'Menu price THB', 'Added to bill', 'Split pay'];
 
 // GET /api/dashboard/daily.csv?date=YYYY-MM-DD — one row per order for the Bangkok day (no date = today)
 dashboardRouter.get('/daily.csv', async (req, res) => {
