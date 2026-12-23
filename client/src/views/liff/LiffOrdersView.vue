@@ -9,7 +9,7 @@ import { groupOrderItems } from '@/lib/orderItems';
 import { bangkokClock, elapsed } from '@/lib/format';
 import { platformLabel } from '@/lib/deliveryPlatforms';
 import type { Order } from '@/lib/types';
-import { useOrderAlerts } from '@/lib/orderAlerts';
+import { REMIND_EVERY_MS, useOrderAlerts } from '@/lib/orderAlerts';
 import { useOrdersStore } from '@/stores/orders';
 
 const orders = useOrdersStore();
@@ -76,7 +76,11 @@ async function refresh() {
 }
 
 onMounted(async () => {
-  tick = window.setInterval(() => (now.value = Date.now()), 1000);
+  tick = window.setInterval(() => {
+    now.value = Date.now();
+    // Orders nobody has accepted or rejected yet sound again (every 30 s) until someone acts on them, here or on another screen.
+    alerts.remindWaiting(active.value.filter((o) => o.orderStatus === 'NEW'), now.value);
+  }, 1000);
   stopResume = alerts.resume();
   await refresh();
   orders.connect(alerts.notify);
@@ -101,9 +105,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- New-order alerts: sound + notification. Needs one tap to switch on (browsers block sound before a tap). -->
-    <div class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-xl bg-dark-surface-container border" :class="alerts.status.value === 'locked' ? 'border-warning' : 'border-dark-outline-variant'">
-      <div class="flex items-center gap-gutter-sm min-w-0">
-        <span class="material-symbols-outlined" :class="alerts.status.value === 'on' ? 'text-brand-yellow' : 'text-dark-on-surface-variant'" aria-hidden="true">{{ alerts.enabled.value ? 'notifications_active' : 'notifications_off' }}</span>
+    <div class="flex flex-wrap items-center justify-between gap-gutter-sm p-gutter-sm rounded-xl bg-dark-surface-container border" :class="alerts.status.value === 'locked' ? 'border-warning' : 'border-dark-outline-variant'">
+      <div class="flex flex-1 min-w-[220px] items-center gap-gutter-sm">
+        <span class="material-symbols-outlined shrink-0" :class="alerts.status.value === 'on' ? 'text-brand-yellow' : 'text-dark-on-surface-variant'" aria-hidden="true">{{ alerts.enabled.value ? 'notifications_active' : 'notifications_off' }}</span>
         <div class="flex flex-col min-w-0">
           <span class="font-title text-title-md">New-order alerts: {{ alerts.status.value === 'on' ? 'On' : alerts.status.value === 'locked' ? 'Tap to unlock sound' : 'Off' }}</span>
           <span class="font-body text-body-sm text-dark-on-surface-variant">
@@ -113,8 +117,22 @@ onBeforeUnmount(() => {
             <template v-else-if="alerts.permission.value === 'denied'">Sound and banner on. Pop-up notifications are blocked in browser settings.</template>
             <template v-else>Sound, banner and pop-up on. Keep this page open; the screen stays awake.</template>
           </span>
+          <span v-if="alerts.status.value === 'on'" class="font-body text-body-sm text-dark-on-surface-variant">
+            An order not accepted yet sounds again every {{ REMIND_EVERY_MS / 1000 }} s. Turn the phone's media volume up to the top.
+          </span>
         </div>
       </div>
+      <div class="flex items-center gap-gutter-xs ml-auto">
+      <button
+        v-if="alerts.status.value === 'on'"
+        type="button"
+        aria-label="Test sound"
+        class="min-h-[48px] min-w-[48px] px-gutter-sm shrink-0 rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center gap-gutter-xs font-label text-label-md"
+        @click="alerts.testSound()"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
+        <span>Test sound</span>
+      </button>
       <button
         type="button"
         class="min-h-[48px] px-gutter-lg shrink-0 rounded-full font-label text-label-md"
@@ -123,6 +141,7 @@ onBeforeUnmount(() => {
       >
         {{ alerts.enabled.value && alerts.status.value === 'on' ? 'Turn off' : alerts.status.value === 'locked' ? 'Unlock' : 'Turn on' }}
       </button>
+      </div>
     </div>
 
     <p v-if="error" role="alert" class="p-gutter-sm rounded-lg bg-danger text-on-danger font-label text-label-md">{{ error }}</p>

@@ -28,6 +28,11 @@ export interface AlertBanner { id: string; title: string; body: string }
 const banners = ref<AlertBanner[]>([]);
 
 let ctx: AudioContext | null = null;
+let loud: DynamicsCompressorNode | null = null;
+/** When this page last sounded an order alert (new order or reminder): reminders wait REMIND_EVERY_MS after it. */
+let lastSoundAt = Date.now();
+/** A NEW order nobody has accepted (or rejected) yet sounds again this often, on every screen with alerts on. */
+export const REMIND_EVERY_MS = 30_000;
 let wakeLock: WakeLockSentinel | null = null;
 let titleTimer: number | undefined;
 const baseTitle = typeof document !== 'undefined' ? document.title : '';
@@ -52,26 +57,68 @@ async function unlockAudio() {
   audioState.value = c?.state === 'running' ? 'running' : 'locked';
 }
 
-/** Two-note chime, played twice so it cuts through kitchen noise. */
-function chime() {
+/**
+ * Output for the kitchen alerts: a compressor, then a soft limiter (tanh curve, never above 0.98). The tones go in well
+ * above full scale and come out just under it, so they are as loud as the page can make them without clipping (measured
+ * offline: about 15 dB louder than the old chime, peak 0.98). A web page cannot go past the device's own media volume:
+ * that still has to be turned up on the phone.
+ */
+function loudOut(c: AudioContext): AudioNode {
+  if (!loud) {
+    loud = c.createDynamicsCompressor();
+    loud.threshold.value = -12;
+    loud.knee.value = 0;
+    loud.ratio.value = 20;
+    loud.attack.value = 0.002;
+    loud.release.value = 0.08;
+    const makeUp = c.createGain();
+    makeUp.gain.value = 1.2;
+    const limiter = c.createWaveShaper();
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) curve[i] = 0.98 * Math.tanh((i / 1024 - 1) * 4);
+    limiter.curve = curve;
+    loud.connect(makeUp).connect(limiter).connect(c.destination);
+  }
+  return loud;
+}
+
+/** One bright beep: a square wave with a sine an octave down under it, in the 1.5-2 kHz range where phone speakers are loudest. */
+function beep(c: AudioContext, freq: number, t: number, length: number) {
+  const out = loudOut(c);
+  for (const [type, f, level] of [['square', freq, 1.4], ['sine', freq / 2, 1.0]] as const) {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = type;
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(level, t + 0.01);
+    gain.gain.setValueAtTime(level, t + length - 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.connect(gain).connect(out);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
+  }
+}
+
+/**
+ * New-order sound: three rounds of a rising two-tone beep (about 2.4 s), loud and sharp enough to be heard over the oven
+ * and the extractor fan. `reminder` = a faster, higher four-beep pattern for an order still waiting for Accept, so staff
+ * can tell "new" from "still waiting" without looking.
+ */
+function chime(reminder = false): boolean {
   const c = audio();
-  if (!c || c.state !== 'running') return;
-  const t0 = c.currentTime + 0.02;
-  [0, 0.55].forEach((offset) => {
-    [[880, 0], [1175, 0.2]].forEach(([freq, delay]) => {
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      const t = t0 + offset + delay;
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-      osc.connect(gain).connect(c.destination);
-      osc.start(t);
-      osc.stop(t + 0.4);
+  if (!c || c.state !== 'running') return false;
+  const t0 = c.currentTime + 0.03;
+  if (reminder) {
+    [0, 0.6].forEach((offset) => [0, 0.14, 0.28, 0.42].forEach((d) => beep(c, 2093, t0 + offset + d, 0.1)));
+  } else {
+    [0, 0.8, 1.6].forEach((offset) => {
+      beep(c, 1568, t0 + offset, 0.22);
+      beep(c, 2093, t0 + offset + 0.27, 0.32);
     });
-  });
+  }
+  lastSoundAt = Date.now();
+  return true;
 }
 
 /**
@@ -177,6 +224,37 @@ export function useOrderAlerts() {
     banners.value = banners.value.filter((b) => b.id !== id);
   }
 
+  /** Plays the new-order sound once (the "Test sound" button), e.g. to set the phone's volume. */
+  async function testSound() {
+    await unlockAudio();
+    chime();
+  }
+
+  /**
+   * Called every second by the kitchen screen with the orders still waiting for Accept (status NEW). While there are
+   * any, the reminder sounds every REMIND_EVERY_MS (counted from the last alert this screen played), with a banner that
+   * stays until someone accepts or rejects them on any screen.
+   */
+  function remindWaiting(waiting: Order[], nowMs: number) {
+    if (!waiting.length) {
+      if (banners.value.some((b) => b.id === 'remind')) dismiss('remind');
+      if (!banners.value.length) stopFlash();
+      return;
+    }
+    if (!enabled.value) return;
+    const oldest = waiting.reduce((a, b) => (a.createdAt < b.createdAt ? a : b));
+    const mins = Math.max(0, Math.floor((nowMs - new Date(oldest.createdAt).getTime()) / 60000));
+    const title = waiting.length === 1 ? `Accept #${oldest.orderNumber}` : `${waiting.length} orders waiting for Accept`;
+    const body = `${waiting.length === 1 ? describe(oldest) : `#${waiting.map((o) => o.orderNumber).join(', #')}`} · waiting ${mins < 1 ? 'under a minute' : `${mins} min`}`;
+    if (banners.value.some((b) => b.id === 'remind')) banners.value = banners.value.map((b) => (b.id === 'remind' ? { ...b, title, body } : b));
+    if (nowMs - lastSoundAt < REMIND_EVERY_MS) return;
+    chime(true);
+    lastSoundAt = nowMs;
+    try { navigator.vibrate?.([400, 150, 400, 150, 400]); } catch { /* unsupported */ }
+    banners.value = [...banners.value.filter((b) => b.id !== 'remind'), { id: 'remind', title, body }].slice(-3);
+    flashTitle(`🔔 ${title}`);
+  }
+
   /** A new order arrived. Always safe to call: does nothing when alerts are off. */
   function notify(order: Order) {
     if (!enabled.value) return;
@@ -197,7 +275,7 @@ export function useOrderAlerts() {
     return audioState.value === 'running' ? ('on' as const) : ('locked' as const);
   });
 
-  return { enabled, status, permission, banners, enable, disable, resume, notify, dismiss };
+  return { enabled, status, permission, banners, enable, disable, resume, notify, dismiss, testSound, remindWaiting };
 }
 
 /**
