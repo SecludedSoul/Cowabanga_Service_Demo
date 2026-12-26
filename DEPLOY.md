@@ -23,7 +23,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway internal URL) |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway internal URL) — **actual state found 2026-12-27:** the production Postgres is in a different Railway project (`graceful-perception`) from the web service (`pleasing-smile`), so `DATABASE_URL` is the database's **public TCP proxy URL** (`*.rlwy.net`), not the internal one. It works but every query is slower; it caused transaction timeouts in the dinner rush of 2026-12-26 (see `Claude.md`). Moving the database into the web service's project (private network) is planned, not done. |
 | `JWT_SECRET` | New random string, 32+ chars. The server refuses to start in production with a shorter one. |
 | `NODE_ENV` | `production` |
 | `APP_URL` | The public `https://…` URL of the service |
