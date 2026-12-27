@@ -56,6 +56,8 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 3. On the shop computer run `caffeinate -is npm run bridge` from the repo (Mac; elsewhere `npm run bridge`). It logs `connected to …` and every printed slip. Keep it running and the computer awake; when it is off, slips are skipped and the shop keeps working.
 4. The POS shows the **Receipts** button while the bridge is connected.
 
+**Since 2026-12-27 the bridge runs on the kitchen's always-on Android phone** (Xiaomi Redmi 14C, Termux, bridge name `kitchen-phone`, starts by itself after a restart): setup, Xiaomi settings and daily use are in `bridge/termux/README.md`. The Mac is only a stand-in: never run both at once (the newest connection takes the jobs). Railway cuts the bridge stream every 15 minutes; it reconnects within 2 s by itself.
+
 ## After each deploy
 
 Check the Railway deploy log shows `Applying migration` for any new migration (latest: `20261223100000_add_split_payments`: adds the value `SPLIT` to the payment method type and two new tables `payments` and `payment_items` for Split pay; nothing existing is changed. Before it: `20261218100000_add_bill_order_link`) and open `/version.json` on the site: its suffix is the commit that is live.
