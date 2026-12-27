@@ -58,6 +58,12 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 
 **Since 2026-12-27 the bridge runs on the kitchen's always-on Android phone** (Xiaomi Redmi 14C, Termux, bridge name `kitchen-phone`, starts by itself after a restart): setup, Xiaomi settings and daily use are in `bridge/termux/README.md`. The Mac is only a stand-in: never run both at once (the newest connection takes the jobs). Railway cuts the bridge stream every 15 minutes; it reconnects within 2 s by itself.
 
+## Custom domain (not set up)
+
+Railway does not sell domains or host DNS; it only attaches one (web service > Settings > Networking > Custom Domain). It shows a CNAME (sometimes also a TXT) to create at the domain's DNS provider and issues the HTTPS certificate itself. A bare apex domain needs CNAME flattening / ALIAS (e.g. Cloudflare DNS); a subdomain is simplest. With the Cloudflare proxy on, use SSL mode Full (never Flexible). The `.up.railway.app` address keeps working alongside.
+
+Decision 2026-12-27: a custom domain is planned only for the shop's official website (SEO). The POS / staff system stays on the Railway address. If the system itself ever moves to a custom domain, also change `APP_URL`, the LIFF Endpoint URL in LINE Developers and the bookmarks on the iPad and the kitchen phone. `cowabunga.app` currently has no DNS records (checked 2026-12-27).
+
 ## After each deploy
 
 Check the Railway deploy log shows `Applying migration` for any new migration (latest: `20261223100000_add_split_payments`: adds the value `SPLIT` to the payment method type and two new tables `payments` and `payment_items` for Split pay; nothing existing is changed. Before it: `20261218100000_add_bill_order_link`) and open `/version.json` on the site: its suffix is the commit that is live.
