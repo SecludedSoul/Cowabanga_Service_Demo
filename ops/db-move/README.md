@@ -34,5 +34,6 @@ Keep the old database (read-only) for 7 days, then delete it, which also ends th
 
 ## Backups
 
-Railway volume backups need the Pro plan (the API refused on Hobby, 2026-12-30). On Hobby use `dump` by hand, or build a
-scheduled dump. Dumps hold staff names and password hashes: keep them out of the repo.
+Railway volume backups need the Pro plan (the API refused on Hobby, 2026-12-30). **User decision
+2026-12-30: build an automatic daily backup on Railway, right AFTER the move (not before).** Until then the only copies are the
+dump files this tool writes (`copy` always writes one before restoring). Dumps hold staff names and password hashes: keep them out of the repo.
