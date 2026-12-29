@@ -5,13 +5,13 @@ import { api, ApiError } from '@/lib/api';
 import { shrinkPhoto } from '@/lib/photo';
 import type { AdminMenu, MenuCategory } from '@/lib/types';
 
-const props = defineProps<{ menu: AdminMenu | null }>(); // null = create
+const props = defineProps<{ menu: AdminMenu | null; startCategory?: MenuCategory }>(); // menu null = create, in startCategory
 const emit = defineEmits<{ close: []; saved: [menu: AdminMenu] }>();
 useScrollLock(); // the page behind stays put while this dialog is open
 
 const form = reactive({
   name: props.menu?.name ?? '',
-  category: (props.menu?.category ?? 'SIGNATURE_PIZZA') as MenuCategory,
+  category: (props.menu?.category ?? props.startCategory ?? 'SIGNATURE_PIZZA') as MenuCategory,
   price: props.menu?.price ?? 0,
   description: props.menu?.description ?? '',
   imageUrl: props.menu?.imageUrl ?? '',
