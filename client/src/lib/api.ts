@@ -8,11 +8,13 @@ export class ApiError extends Error {
   }
 }
 
+/** `body` is sent as JSON, except a Blob, which is sent as it is (its own type). */
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const file = options.body instanceof Blob ? options.body : undefined;
   const res = await fetch(`/api${path}`, {
     method: options.method ?? (options.body ? 'POST' : 'GET'),
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    headers: options.body ? { 'Content-Type': file ? file.type : 'application/json' } : undefined,
+    body: file ?? (options.body ? JSON.stringify(options.body) : undefined),
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));

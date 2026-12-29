@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './lib/http';
 import { adminRouter } from './routes/admin';
 import { authRouter } from './routes/auth';
 import { dashboardRouter } from './routes/dashboard';
+import { menuPhotosRouter } from './routes/menuPhotos';
 import { menusRouter } from './routes/menus';
 import { ordersRouter } from './routes/orders';
 import { printBridgeRouter } from './routes/printBridge';
@@ -27,6 +28,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/menus', menusRouter);
+  app.use('/api/menu-photos', menuPhotosRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/stock', stockRouter);

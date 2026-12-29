@@ -23,6 +23,14 @@ if (isProduction) {
   }
 }
 
+const photo = {
+  endpoint: process.env.PHOTO_S3_ENDPOINT ?? '',
+  bucket: process.env.PHOTO_S3_BUCKET ?? '',
+  region: process.env.PHOTO_S3_REGION || 'auto',
+  accessKeyId: process.env.PHOTO_S3_ACCESS_KEY_ID ?? '',
+  secretAccessKey: process.env.PHOTO_S3_SECRET_ACCESS_KEY ?? '',
+};
+
 export const env = {
   isProduction,
   port: Number(process.env.PORT) || 3000,
@@ -61,6 +69,8 @@ export const env = {
    * At least 24 characters; never in git or chat.
    */
   printBridgeToken: (process.env.PRINT_BRIDGE_TOKEN ?? '').length >= 24 ? process.env.PRINT_BRIDGE_TOKEN : undefined,
+  /** Private bucket for menu photos. Unset = a local folder in development, uploads refused in production. */
+  photoBucket: photo.endpoint && photo.bucket && photo.accessKeyId && photo.secretAccessKey ? photo : undefined,
   /** Receipt header. Company details live in the server's .env, never in git. */
   receiptShopName: process.env.RECEIPT_SHOP_NAME || 'COWABUNGA PIZZERIA',
   /** Address lines separated by "|". */
