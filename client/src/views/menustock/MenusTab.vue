@@ -4,7 +4,7 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import { api, ApiError } from '@/lib/api';
 import { formatTHB } from '@/lib/format';
 import { HALF_HALF_SIZES, PIZZA_SIZES, SIZE_LABEL, TYPE_LABEL, tracksExpiry } from '@/lib/types';
-import type { AdminIngredient, AdminMenu, AdminRecipeLine, PizzaSize } from '@/lib/types';
+import type { AdminIngredient, AdminMenu, AdminRecipeLine, MenuCategory, PizzaSize } from '@/lib/types';
 import MenuModal from './MenuModal.vue';
 import SearchBox from '@/components/SearchBox.vue';
 import { matchesQuery } from '@/lib/search';
@@ -168,6 +168,7 @@ async function saveRecipe() {
 function onModalSaved(menu: AdminMenu) {
   replace(menu);
   selectedId.value = menu.id;
+  if (category.value !== 'ALL' && category.value !== menu.category) category.value = menu.category; // never hide what was just saved
   modal.value = null;
 }
 
@@ -176,7 +177,11 @@ const summary = (m: AdminMenu) =>
     ? 'Uses the recipes of the two flavours picked (half each)'
     : m.recipe.length ? m.recipe.map((r) => `${r.ingredientName} ${r.quantityRequired}${r.unit}`).join(', ') : 'No recipe: stock will not be deducted';
 const search = ref('');
-const shownMenus = computed(() => menus.value.filter((m) => matchesQuery(search.value, m.name, catLabel[m.category], m.isHalfHalf ? 'half & half' : '', m.needsKitchen || m.category === 'ADD_ON' ? '' : 'counter only no kitchen', m.description)));
+// Category buttons above the list; they work together with the search. The item open on the right stays open.
+const CATEGORIES = ['ALL', 'SIGNATURE_PIZZA', 'DRINK', 'ADD_ON'] as const;
+const category = ref<MenuCategory | 'ALL'>('ALL');
+const countOf = (c: MenuCategory | 'ALL') => (c === 'ALL' ? menus.value.length : menus.value.filter((m) => m.category === c).length);
+const shownMenus = computed(() => menus.value.filter((m) => (category.value === 'ALL' || m.category === category.value) && matchesQuery(search.value, m.name, catLabel[m.category], m.isHalfHalf ? 'half & half' : '', m.needsKitchen || m.category === 'ADD_ON' ? '' : 'counter only no kitchen', m.description)));
 const pizzaCount = computed(() => menus.value.filter((m) => m.category === 'SIGNATURE_PIZZA').length);
 const catLabel = { SIGNATURE_PIZZA: 'Pizza', DRINK: 'Drink', ADD_ON: 'Add-on' } as const;
 
@@ -188,11 +193,24 @@ onMounted(load);
     <div class="grid grid-cols-[3fr_2fr] gap-gutter-md items-start">
     <section class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="POS catalog">
       <div class="flex items-center justify-between gap-gutter-md">
-        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2><span class="font-label text-label-sm text-dark-on-surface-variant">{{ search ? `${shownMenus.length} of ${menus.length}` : menus.length }} menu items · {{ pizzaCount }} signature pizzas</span></div>
+        <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">POS catalog</span><h2 class="font-headline text-headline-md uppercase">Active pizzas &amp; BOM</h2><span class="font-label text-label-sm text-dark-on-surface-variant">{{ search || category !== 'ALL' ? `${shownMenus.length} of ${menus.length}` : menus.length }} menu items · {{ pizzaCount }} signature pizzas</span></div>
       </div>
       <SearchBox v-model="search" placeholder="Search menu items (name, Pizza / Drink / Add-on)…" label="Search menu items" />
+      <div class="flex flex-wrap gap-gutter-sm" role="group" aria-label="Show category">
+        <button
+          v-for="c in CATEGORIES"
+          :key="c"
+          type="button"
+          :aria-pressed="category === c"
+          class="min-h-[44px] px-gutter-md rounded-full font-label text-label-md flex items-center gap-gutter-xs transition"
+          :class="category === c ? 'bg-brand-yellow text-on-brand-yellow' : 'bg-dark-surface-container border border-dark-outline-variant hover:border-brand-yellow'"
+          @click="category = c"
+        >
+          {{ c === 'ALL' ? 'All' : catLabel[c] }} <span class="tabular-nums opacity-70">{{ countOf(c) }}</span>
+        </button>
+      </div>
       <!-- Scrolls on its own, so the Add New Menu button below stays in view however long the menu is. -->
-      <div class="overflow-y-auto overscroll-contain max-h-[calc(100vh-380px)] min-h-[260px] -mx-gutter-xs px-gutter-xs">
+      <div class="overflow-y-auto overscroll-contain max-h-[calc(100vh-440px)] min-h-[260px] -mx-gutter-xs px-gutter-xs">
       <table class="w-full text-left">
         <thead class="sticky top-0 bg-dark-surface-container-low z-10"><tr class="font-label text-label-sm text-dark-on-surface-variant uppercase border-b border-dark-outline-variant"><th class="pb-gutter-sm">Menu item</th><th class="pb-gutter-sm">Price</th><th class="pb-gutter-sm">Linked recipe</th><th class="pb-gutter-sm text-right">Active</th><th class="pb-gutter-sm w-12"><span class="sr-only">Delete</span></th></tr></thead>
         <tbody>
@@ -217,7 +235,7 @@ onMounted(load);
               </button>
             </td>
           </tr>
-          <tr v-if="!shownMenus.length"><td colspan="5" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No menu item matches “${search}”.` : 'No menu items yet.' }}</td></tr>
+          <tr v-if="!shownMenus.length"><td colspan="5" class="py-gutter-xl text-center text-dark-on-surface-variant">{{ search ? `No menu item matches “${search}”${category === 'ALL' ? '' : ' in this category'}.` : category === 'ALL' ? 'No menu items yet.' : 'Nothing in this category yet.' }}</td></tr>
         </tbody>
       </table>
       </div>
@@ -293,6 +311,6 @@ onMounted(load);
     </aside>
     </div>
 
-    <MenuModal v-if="modal" :menu="modal.menu" @close="modal = null" @saved="onModalSaved" />
+    <MenuModal v-if="modal" :menu="modal.menu" :start-category="category === 'ALL' ? undefined : category" @close="modal = null" @saved="onModalSaved" />
   </div>
 </template>
