@@ -3,6 +3,7 @@ node_modules
 dist
 client/dist
 server/generated
+server/uploads
 
 # env variants & secret files (keep the template)
 .env.*

@@ -6,10 +6,12 @@ import { prisma } from '../lib/prisma';
 import { INGREDIENT_TYPES, TYPE_LABEL, usableInRecipe } from '../lib/stockTypes';
 import { requireRole, verifyToken } from '../middleware/auth';
 import { staffRouter } from './adminStaff';
+import { menuPhotoUpload } from './menuPhotos';
 
 export const adminRouter = Router();
 adminRouter.use(verifyToken, requireRole(['ADMIN', 'OWNER']));
 adminRouter.use('/staff', staffRouter);
+adminRouter.post('/menu-photos', ...menuPhotoUpload);
 
 const dec = (n: number) => new Prisma.Decimal(n.toFixed(2));
 const price = z.number().min(0).max(100_000);
@@ -19,7 +21,7 @@ const imageUrl = z
   .string()
   .trim()
   .max(500)
-  .regex(/^(\/images\/[\w./-]+|https:\/\/[^\s]+)$/, 'Use /images/… or an https:// URL')
+  .regex(/^(\/images\/[\w./-]+|\/api\/menu-photos\/[0-9a-f]{40}\.jpg|https:\/\/[^\s]+)$/, 'Use /images/… or an https:// URL')
   .nullable();
 
 // ---------- menu items & recipes (BOM) -----------------------------------------------------

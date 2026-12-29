@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { useScrollLock } from '@/lib/scrollLock';
 import { api, ApiError } from '@/lib/api';
+import { shrinkPhoto } from '@/lib/photo';
 import type { AdminMenu, MenuCategory } from '@/lib/types';
 
 const props = defineProps<{ menu: AdminMenu | null }>(); // null = create
@@ -20,6 +21,27 @@ const form = reactive({
 const hasSizes = props.menu?.sizes.some((s) => s.isActive) ?? false;
 const error = ref('');
 const busy = ref(false);
+
+// The photo is stored as soon as it is picked; the menu item only points at it after Save.
+const uploading = ref(false);
+const previewFailed = ref(false);
+watch(() => form.imageUrl, () => (previewFailed.value = false));
+async function pickPhoto(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = ''; // picking the same file again must fire again
+  if (!file) return;
+  uploading.value = true;
+  error.value = '';
+  try {
+    const res = await api<{ imageUrl: string }>('/admin/menu-photos', { body: await shrinkPhoto(file) });
+    form.imageUrl = res.imageUrl;
+  } catch (err) {
+    error.value = err instanceof TypeError ? 'Could not reach the server' : (err as Error).message;
+  } finally {
+    uploading.value = false;
+  }
+}
 
 async function save() {
   busy.value = true;
@@ -65,11 +87,27 @@ const field = 'min-h-[44px] px-gutter-md rounded-full bg-dark-surface border bor
       <p v-if="hasSizes" class="-mt-gutter-sm font-body text-body-sm text-dark-on-surface-variant">This item is sold in sizes: set each price in the Sizes &amp; prices panel.</p>
       <label v-if="form.category === 'SIGNATURE_PIZZA'" class="flex items-start gap-gutter-sm min-h-[44px]"><input v-model="form.isHalfHalf" type="checkbox" class="mt-1 w-5 h-5 accent-[#FFD000]" /><span class="flex flex-col"><span class="font-label text-label-md">Half &amp; Half pizza</span><span class="font-body text-body-sm text-dark-on-surface-variant">The cashier picks two flavours for this item. It has no recipe of its own.</span></span></label>
       <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Description</span><input v-model="form.description" maxlength="200" :class="field" /></label>
-      <label class="flex flex-col gap-gutter-xs"><span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Image URL (optional)</span><input v-model="form.imageUrl" placeholder="/images/menu/margherita.jpg" :class="field" /></label>
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Photo (optional)</span>
+        <div class="flex items-center gap-gutter-md">
+          <img v-if="form.imageUrl.trim() && !previewFailed" :src="form.imageUrl.trim()" alt="Menu photo" class="w-32 h-24 shrink-0 rounded-xl object-cover border border-dark-outline-variant" @error="previewFailed = true" />
+          <div v-else class="w-32 h-24 shrink-0 rounded-xl border border-dark-outline-variant bg-dark-surface-container-high flex flex-col items-center justify-center text-dark-on-surface-variant">
+            <span class="material-symbols-outlined">image</span><span class="font-label text-label-sm">{{ previewFailed ? 'Not found' : 'No photo' }}</span>
+          </div>
+          <div class="flex flex-col gap-gutter-sm">
+            <label class="min-h-[48px] px-gutter-lg rounded-full border border-brand-yellow text-brand-yellow font-label text-label-md flex items-center justify-center gap-gutter-xs cursor-pointer focus-within:ring-2 focus-within:ring-brand-yellow" :class="uploading ? 'opacity-60 pointer-events-none' : ''">
+              <span class="material-symbols-outlined">upload</span>{{ uploading ? 'Uploading…' : form.imageUrl.trim() ? 'Change photo' : 'Choose photo' }}
+              <input type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" :disabled="uploading" @change="pickPhoto" />
+            </label>
+            <button v-if="form.imageUrl.trim()" type="button" :disabled="uploading" class="min-h-[44px] px-gutter-lg rounded-full border border-dark-outline-variant font-label text-label-md" @click="form.imageUrl = ''">Remove photo</button>
+          </div>
+        </div>
+        <label class="flex flex-col gap-gutter-xs"><span class="font-body text-body-sm text-dark-on-surface-variant">or paste a picture link (https://…)</span><input v-model="form.imageUrl" :class="field" /></label>
+      </div>
       <p v-if="error" role="alert" class="text-danger font-label text-label-md">{{ error }}</p>
       <div class="flex justify-end gap-gutter-sm">
         <button type="button" class="min-h-[44px] px-gutter-lg rounded-full border border-dark-outline-variant font-label text-label-md" @click="emit('close')">Cancel</button>
-        <button type="submit" :disabled="busy" class="min-h-[44px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md disabled:opacity-60">Save</button>
+        <button type="submit" :disabled="busy || uploading" class="min-h-[44px] px-gutter-lg rounded-full bg-brand-yellow text-on-brand-yellow font-label text-label-md disabled:opacity-60">Save</button>
       </div>
     </form>
   </div>
