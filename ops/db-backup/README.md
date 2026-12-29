@@ -14,8 +14,13 @@ If any step fails the run ends with an error, the log line starts with `[backup]
 
 ## Is it working?
 
-Railway > `db-backup` > latest run: the log must end with `[backup] DONE: N copies stored`. From a computer:
-`railway logs -p <project id> -e production -s db-backup`. **There is no alert of its own when a run fails**: look now and then.
+The **dashboard** (Owner / Manager) shows "Last backup ..." under the header, and a red "Database backup is overdue" bar when the
+last good one is more than 26 hours old, whatever the reason (failed, never started, storage down). How: after each good run the
+job writes `status/backup.json` into the `menu-photos` bucket (variables `STATUS_S3_*`), and `GET /api/dashboard/backup` reads it.
+The web service has no key to the backups themselves. A note that cannot be written does not fail the backup.
+
+Details of a run: Railway > `db-backup` > latest run. The log must end with `[backup] DONE: N copies stored`. From a computer:
+`railway logs -p <project id> -e production -s db-backup`. Nobody is messaged when a run fails: the dashboard is the alert.
 
 ## Get a copy and restore it
 
