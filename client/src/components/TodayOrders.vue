@@ -64,10 +64,10 @@ async function submitVoid(reason: string, returnStock: boolean) {
 </script>
 
 <template>
-  <div class="grid grid-cols-3 gap-gutter-md max-h-[75vh] overflow-y-auto content-start">
-    <p v-if="message" role="status" class="col-span-3 p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-label text-label-md text-center">{{ message }}</p>
-    <p v-if="loading" class="col-span-3 text-dark-on-surface-variant">Loading today's orders…</p>
-    <p v-else-if="!newestFirst.length" class="col-span-3 text-dark-on-surface-variant">No orders today.</p>
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md max-h-[75vh] overflow-y-auto content-start">
+    <p v-if="message" role="status" class="col-span-full p-gutter-sm rounded-lg bg-dark-surface-container border border-dark-outline-variant font-label text-label-md text-center">{{ message }}</p>
+    <p v-if="loading" class="col-span-full text-dark-on-surface-variant">Loading today's orders…</p>
+    <p v-else-if="!newestFirst.length" class="col-span-full text-dark-on-surface-variant">No orders today.</p>
     <article v-for="o in newestFirst" :key="o.id" class="p-gutter-md rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm" :class="o.paymentStatus === 'VOID' ? 'opacity-60' : ''">
       <div class="flex items-center justify-between gap-gutter-sm">
         <span class="font-headline text-headline-md tabular-nums">#{{ o.orderNumber }} <span class="font-label text-label-md text-dark-on-surface-variant">{{ time(o.createdAt) }}</span></span>

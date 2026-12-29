@@ -90,14 +90,14 @@ const options = computed(() => ({
               <span class="w-3 h-3 rounded-full shrink-0" :style="{ background: r.color }" aria-hidden="true"></span>{{ r.label }}
             </span>
           </td>
-          <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right">{{ r.orders }} {{ r.orders === 1 ? 'order' : 'orders' }}</td>
+          <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right whitespace-nowrap">{{ r.orders }} {{ r.orders === 1 ? 'order' : 'orders' }}</td>
           <td class="py-gutter-xs font-title text-title-md tabular-nums text-right">{{ formatTHBLong(r.amount) }} <span class="text-dark-on-surface-variant">({{ r.pct }}%)</span></td>
         </tr>
         <!-- Delivery split by platform (Grab / LINE MAN / ShopeeFood) -->
         <template v-if="r.method === 'DELIVERY' && r.orders > 0">
           <tr v-for="d in deliveryBreakdown ?? []" :key="d.platform ?? 'none'">
             <td class="py-gutter-xs pl-gutter-lg pr-gutter-md font-body text-body-sm text-dark-on-surface-variant">↳ {{ d.label }}</td>
-            <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right">{{ d.orders }} {{ d.orders === 1 ? 'order' : 'orders' }}</td>
+            <td class="py-gutter-xs pr-gutter-md font-body text-body-sm text-dark-on-surface-variant tabular-nums text-right whitespace-nowrap">{{ d.orders }} {{ d.orders === 1 ? 'order' : 'orders' }}</td>
             <td class="py-gutter-xs font-body text-body-md text-dark-on-surface-variant tabular-nums text-right">{{ formatTHBLong(d.amount) }}</td>
           </tr>
         </template>

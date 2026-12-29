@@ -100,7 +100,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
         <span class="min-h-[44px] px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant flex items-center gap-gutter-xs font-label text-label-md tabular-nums">
           <span class="material-symbols-outlined text-brand-yellow" aria-hidden="true">schedule</span>{{ nowLabel }}
         </span>
-        <div class="flex items-center gap-gutter-xs" role="group" aria-label="Choose the day">
+        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Choose the day">
           <button type="button" class="min-h-[44px] min-w-[44px] rounded-full border border-dark-outline-variant hover:border-brand-yellow flex items-center justify-center" aria-label="Previous day" @click="shiftDay(-1)">
             <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
           </button>
@@ -146,8 +146,8 @@ onBeforeUnmount(() => window.clearInterval(poll));
 
     <template v-if="data && k">
       <!-- KPI row -->
-      <section class="grid grid-cols-4 gap-gutter-md" aria-label="Key numbers">
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md" aria-label="Key numbers">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
           <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ data.isToday ? "Today's total sales" : 'Total sales' }}</span>
           <span class="font-headline text-display tabular-nums text-brand-yellow" style="font-size: 44px; line-height: 48px">{{ formatTHBLong(k.salesToday) }}</span>
           <StatusBadge v-if="k.vsLastWeekPct !== null" :tone="k.vsLastWeekPct >= 0 ? 'success' : 'danger'">
@@ -155,17 +155,17 @@ onBeforeUnmount(() => window.clearInterval(poll));
           </StatusBadge>
           <span v-else class="font-body text-body-sm text-dark-on-surface-variant">{{ k.vsLastWeekLabel }}: no data</span>
         </article>
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
           <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Total orders</span>
           <span class="font-headline tabular-nums text-brand-yellow" style="font-size: 44px; line-height: 48px">{{ k.totalOrders }}</span>
           <span class="font-body text-body-sm text-dark-on-surface-variant tabular-nums">Avg ticket {{ formatTHBLong(k.avgTicket) }}</span>
         </article>
-        <article v-if="!data.isToday" class="p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <article v-if="!data.isToday" class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
           <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Paid orders</span>
           <span class="font-headline tabular-nums text-brand-yellow" style="font-size: 44px; line-height: 48px">{{ k.paidOrders }}</span>
           <span class="font-body text-body-sm text-dark-on-surface-variant">of {{ k.totalOrders }} orders that day</span>
         </article>
-        <article v-else class="p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <article v-else class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
           <div class="flex items-center justify-between">
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Stock &amp; expiry alerts</span>
             <StatusBadge v-if="k.alertCount" tone="warning">Action</StatusBadge>
@@ -176,7 +176,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
             <StatusBadge tone="danger">{{ k.lowStockCount }} low</StatusBadge>
           </div>
         </article>
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
           <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ data.isToday ? 'Active staff on shift' : 'Staff on shift' }}</span>
           <span class="font-headline tabular-nums text-brand-yellow" style="font-size: 44px; line-height: 48px">{{ data.staff.verified }} / {{ data.staff.scheduled }}</span>
           <StatusBadge v-if="data.staff.pending" tone="warning">{{ data.staff.pending }} pending approval</StatusBadge>
@@ -186,17 +186,17 @@ onBeforeUnmount(() => window.clearInterval(poll));
       </section>
 
       <!-- Payment mix + top pizzas -->
-      <section class="grid grid-cols-[3fr_2fr] gap-gutter-md">
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
-          <div class="flex items-end justify-between">
+      <section class="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-gutter-md">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-end justify-between gap-x-gutter-md">
             <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Payment mix</span><h2 class="font-headline text-headline-md uppercase">Sales by payment method</h2></div>
             <span class="font-label text-label-md tabular-nums text-dark-on-surface-variant">{{ formatTHBLong(k.salesToday) }} total</span>
           </div>
           <PaymentMixChart :mix="data.paymentMix" :delivery-breakdown="data.deliveryBreakdown" />
         </article>
 
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
-          <div class="flex items-end justify-between">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-end justify-between gap-x-gutter-md">
             <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Menu velocity</span><h2 class="font-headline text-headline-md uppercase">Top selling pizzas</h2></div>
             <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">{{ data.isToday ? 'Today' : data.viewDate }}</span>
           </div>
@@ -216,9 +216,9 @@ onBeforeUnmount(() => window.clearInterval(poll));
       </section>
 
       <!-- Inventory + audit -->
-      <section class="grid gap-gutter-md" :class="data.isToday ? 'grid-cols-2' : 'grid-cols-1'">
-        <article v-if="data.isToday" class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
-          <div class="flex items-end justify-between">
+      <section class="grid gap-gutter-md" :class="data.isToday ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'">
+        <article v-if="data.isToday" class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-end justify-between gap-x-gutter-md">
             <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Inventory health</span><h2 class="font-headline text-headline-md uppercase">Inventory &amp; shelf-life alerts</h2></div>
             <span class="font-label text-label-sm text-dark-on-surface-variant">{{ k.alertCount }} active alerts</span>
           </div>
@@ -240,7 +240,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
           </table>
         </article>
 
-        <article class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+        <article class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
           <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Security &amp; shift log</span><h2 class="font-headline text-headline-md uppercase">Attendance &amp; audit feed</h2></div>
           <p v-if="!data.feed.length" class="text-dark-on-surface-variant">{{ data.isToday ? 'Nothing logged yet.' : 'Nothing was logged that day.' }}</p>
           <ul class="flex flex-col gap-gutter-sm max-h-[360px] overflow-y-auto">
@@ -259,7 +259,7 @@ onBeforeUnmount(() => window.clearInterval(poll));
       </section>
 
       <!-- Today's orders: where a mistaken order is voided -->
-      <section v-if="data.isToday" class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="Today's orders">
+      <section v-if="data.isToday" class="p-gutter-md md:p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md" aria-label="Today's orders">
         <div class="flex flex-col"><span class="font-label text-label-sm text-brand-yellow uppercase">Corrections</span><h2 class="font-headline text-headline-md uppercase">Today's orders</h2></div>
         <p class="font-body text-body-sm text-dark-on-surface-variant">Void an order that should never have been rung up. It leaves today's sales and stays in the records with your name and reason.</p>
         <TodayOrders :refresh-key="data.generatedAt" @voided="load" />
