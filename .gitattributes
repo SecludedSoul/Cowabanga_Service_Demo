@@ -1,0 +1,2 @@
+# Runs inside Linux containers: must keep LF line endings on Windows too.
+ops/db-backup/backup.sh text eol=lf
