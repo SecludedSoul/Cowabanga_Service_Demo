@@ -69,4 +69,4 @@ The visual identity **MUST strictly match the existing Cowabunga Bangkok Officia
 When generating screens in Stitch, always include:
 1. The **Cowabunga Bangkok** brand identity (dark `#181818` canvas, `#FFD000` pill CTAs, subtle gold/olive borders, bold uppercase display headings).
 2. Realistic Thai/English pizzeria sample data (e.g., *Pepperoni 340฿*, *Cowabunga Signature 390฿*, *72H Sourdough Ball*, *Mozzarella Cheese — Expiring in 2 days*).
-3. Consistent navigation: Minimal dark header with Cashier/Shift badge for `/pos`, dark sidebar for `/dashboard` & `/admin`, and native-feeling dark mobile headers for `/liff/*`.
+3. Consistent navigation: Minimal dark header with Cashier/Shift badge for `/pos`, dark sidebar for `/dashboard` & `/admin` (below 768 px a dark menu bar on top instead), and native-feeling dark mobile headers for `/liff/*`.

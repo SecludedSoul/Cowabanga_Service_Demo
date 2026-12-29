@@ -1,5 +1,7 @@
 # Moving the production database into the web service's Railway project
 
+*History: finished on 2026-12-30. The project called `pleasing-smile` below is now named `cowabunga_Service`.*
+
 **Why:** the web service is in `pleasing-smile`, the database in `graceful-perception`, so every query goes through Railway's
 public proxy. In one project they use the private network. The site address, LIFF, iPad, kitchen phone and Print Bridge
 do not change. **Status: DONE on production 2026-12-30, 02:58-03:01 Bangkok** (freeze to new version live: about 2 minutes 20 seconds).

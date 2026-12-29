@@ -67,6 +67,8 @@ Decision 2026-12-27: a custom domain is planned only for the shop's official web
 
 ## After each deploy
 
+(The 2026-12-30 deploys have no new migration: the log says "No pending migrations to apply". The daily backup job `db-backup` is not updated by a push, see `ops/db-backup/README.md`.)
+
 Check the Railway deploy log shows `Applying migration` for any new migration (latest: `20261223100000_add_split_payments`: adds the value `SPLIT` to the payment method type and two new tables `payments` and `payment_items` for Split pay; nothing existing is changed. Before it: `20261218100000_add_bill_order_link`) and open `/version.json` on the site: its suffix is the commit that is live.
 
 Screens that stayed open (a tablet on the POS or the kitchen page) keep running the old version. Each build writes `dist/version.json`; open pages check it every minute and show a yellow **"A new version is ready. Update now"** banner. Tap it (when no order is half made) to load the new version. `index.html` and `version.json` are never cached; the hashed files under `/assets` are cached for an hour, which is safe because their names change with every build.
