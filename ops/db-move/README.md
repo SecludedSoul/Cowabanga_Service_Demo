@@ -2,7 +2,8 @@
 
 **Why:** the web service is in `pleasing-smile`, the database in `graceful-perception`, so every query goes through Railway's
 public proxy. In one project they use the private network. The site address, LIFF, iPad, kitchen phone and Print Bridge
-do not change. **Status: rehearsed locally on PostgreSQL 16, not yet run on production.**
+do not change. **Status: DONE on production 2026-12-30, 02:58-03:01 Bangkok** (freeze to new version live: about 2 minutes 20 seconds).
+Rehearsed first on PostgreSQL 16 (test orders) and 18 (a copy of production). The old database is still there, read-only.
 
 `move.mjs` does the database part (`check`, `dump`, `freeze`, `copy`, `verify`, `unfreeze`). It never prints a password,
 refuses to write into a database that is not empty, refuses to copy a source that still accepts writes, and compares every
