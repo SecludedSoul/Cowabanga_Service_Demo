@@ -48,7 +48,8 @@ The service is not linked to GitHub, so a push does not update it. After a chang
 `railway up ops/db-backup --path-as-root -p <project id> -e production -s db-backup`. Settings (optional variables): `KEEP_DAYS`, `KEEP_MONTHS`.
 
 **A new schedule only counts after a new deployment** (run `railway up` again after changing it; the dashboard already shows the new time
-before that, found 2026-12-30 when a test run silently did not start). Railway starts the job some minutes late (3-4 in the test).
+before that, found 2026-12-30 when a test run silently did not start). To run it once now, leave the schedule alone and call the Railway API
+mutation `deploymentInstanceExecutionCreate` (input `serviceInstanceId`) with `railway api`. Railway starts the job some minutes late (3-4 in the test).
 
 ## Limits
 

@@ -1,7 +1,7 @@
 # Function.md: what the system can do today
 
 Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` and deployed on Railway unless marked otherwise.
-*Last updated: 2026-12-18.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
+*Last updated: 2026-12-30.* Technical rules and project status live in `Claude.md`; deploy steps in `DEPLOY.md`.
 
 ## 1. Who can use what
 
@@ -12,7 +12,7 @@ Cowabunga Bangkok Service (demo). Everything below is built, merged to `main` an
 | `/liff/orders` (kitchen) | phone / tablet | STAFF, MANAGER, OWNER |
 | `/liff/clock-in` | phone | STAFF (a HeadShift also sees approvals) |
 | `/liff/stock` | phone | STAFF, ADMIN, MANAGER |
-| `/dashboard` | desktop | OWNER, MANAGER |
+| `/dashboard` | desktop, iPad or phone | OWNER, MANAGER |
 | `/schedule` | desktop | MANAGER, OWNER |
 | `/admin` (Admin back office: **Staff & LINE**) | desktop | ADMIN, OWNER |
 | `/menu-stock` (Menu & Stock: menus and recipes, ingredients, stock adjust) | desktop | ADMIN, OWNER |
@@ -115,6 +115,8 @@ Every create / update / delete here writes an audit log entry.
 ## 7. Owner dashboard (`/dashboard`)
 
 - Today's sales, number of paid orders, and a comparison with the same day last week (sales counted by paid time on the Bangkok day, VOID excluded).
+- **Works on a phone:** the menu becomes a bar on top and the cards stack in one column, no sideways scrolling.
+- **Backup status:** when the daily database backup last succeeded, with a red bar when it is overdue (see section 4).
 - **Look back at earlier days:** a day picker (previous / next arrows, a date box and a Today button) shows the numbers of any past day: sales, orders, payment mix with the delivery platforms, top pizzas, staff on shift and the log of that day. A past day is read-only: stock alerts and the Void list show only for today.
 - **Export CSV:** "Export Daily CSV" for the chosen day, and "Export a date range" (from / to date, up to 366 days, with a Date column). One row per order with every status; open in Excel or Google Sheets.
 - **Split pay in the numbers:** each part counts in sales on the day it was paid and under its own method (a card part under Card, a cash part under Cash), so a bill paid in parts over two days is split between them. The CSV Method column says SPLIT and the last column **Split pay** lists the parts of that order (e.g. "CARD 535.00; CASH 840.00").
@@ -135,14 +137,15 @@ Every create / update / delete here writes an audit log entry.
 ## 9. Platform
 
 - **Page switching from the POS:** managers and owners see a slim icon rail on the left of the POS (Dashboard, Schedule, Menu/Stock, Admin as their role allows, and POS) so they can go to another page without the Back button; cashiers see no rail.
-- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Menu & Stock / Admin) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
+- **Sign out on every screen:** a labelled button in the POS header, at the bottom of the desktop sidebar (Dashboard / Schedule / Menu & Stock / Admin; an icon in the top bar on a phone) and an icon button in the staff mobile header (`/liff/*`). It clears the session cookie and also empties the browser's leftover cart and live order list so the next person on a shared device does not inherit them; the POS asks for confirmation if the cart has unsent items. On `/liff/*` the next visit signs in again automatically (LINE identity, or the demo mock staff).
 - **Login:** username + password or PIN; JWT in an HttpOnly cookie; LINE LIFF ID-token exchange (or the mock) for staff.
 - **Realtime:** server-sent events; the screens resync after a reconnect.
 - **Timezone:** stored in UTC, calculated in Asia/Bangkok.
 - **iPad / touch behaviour:** the POS page itself never scrolls on iPad-sized screens (header fixed, menu scrolls on its own, cart and pay button stay in view); every dialog and the orders drawer freezes the page behind it; touch targets are at least 48 px on `/pos` and `/liff/*`.
 - **Search:** one search box component on the POS menu grid and the Menu & Stock menu, ingredient and stock-batch lists (every word must match, Thai works).
 - **Deploy:** Railway, one web service (Express serves the built Vue app) + PostgreSQL; pre-deploy runs the migrations; health check at `/api/health`.
-- **Database:** PostgreSQL via Prisma 6, 14 tables, 13 migrations; idempotent demo seed (not run in production).
+- **Database:** PostgreSQL via Prisma 6, 14 tables, 13 migrations; idempotent demo seed (not run in production). Production: PostgreSQL 18 on Railway, reachable only from the web service's own project.
+- **Daily backup:** every day at 04:00 Bangkok, tested by a restore, copies kept 30 days plus one a month for a year (`ops/db-backup/README.md`). Menu photos are not in it.
 - **Catalogue sync script** (`server/prisma/catalog-sync.ts`): export a catalogue, `sync` (additive) or one-off `replace` another database; dry run by default.
 
 ## 10. Not built yet (planned)
