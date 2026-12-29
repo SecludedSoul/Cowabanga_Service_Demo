@@ -8,9 +8,15 @@ import { addDays, bangkokDateString, bangkokDayRange, bangkokDaysUntil, shiftDat
 import { tracksExpiry } from '../lib/stockTypes';
 import { DELIVERY_PLATFORMS, DELIVERY_PLATFORM_LABEL, type DeliveryPlatform } from '../lib/deliveryPlatforms';
 import { requireRole, verifyToken } from '../middleware/auth';
+import { backupStatus } from '../services/backupStatus';
 
 export const dashboardRouter = Router();
 dashboardRouter.use(verifyToken, requireRole(['OWNER', 'MANAGER']));
+
+// GET /api/dashboard/backup — when the daily database backup last succeeded.
+dashboardRouter.get('/backup', async (_req, res) => {
+  res.json(await backupStatus());
+});
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', weekday: 'long' });

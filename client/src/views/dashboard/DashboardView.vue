@@ -7,6 +7,7 @@ import { formatTHB, formatTHBLong } from '@/lib/format';
 import { TYPE_LABEL } from '@/lib/types';
 import type { DashboardSummary } from '@/lib/types';
 import TodayOrders from '@/components/TodayOrders.vue';
+import BackupStatus from './BackupStatus.vue';
 import PaymentMixChart from './PaymentMixChart.vue';
 
 const data = ref<DashboardSummary | null>(null);
@@ -117,6 +118,8 @@ onBeforeUnmount(() => window.clearInterval(poll));
         </button>
       </div>
     </header>
+
+    <BackupStatus />
 
     <!-- Export several days at once -->
     <section v-if="showRange" class="p-gutter-md rounded-xl bg-dark-surface-container-low border border-dark-outline-variant flex flex-wrap items-end gap-gutter-md" aria-label="Export a date range">

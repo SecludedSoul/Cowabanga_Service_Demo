@@ -67,6 +67,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 - **Add-ons:** each ticked add-on is its own priced order row under the pizza, charged per pizza, with its own recipe deducted once per pizza (not scaled by size). Only valid on pizzas, active add-on items, no duplicates.
 - **Split pay rules:** each part is stored as a payment (method, amount, cashier, time) with the lines and quantities it covered; the server checks every line belongs to the bill, is a main line (not an add-on) and still has that many left (409 otherwise, e.g. when two cashiers pay the same item), and locks the bill while it records the part. When every line of the payable orders is paid, all of them become PAID with method SPLIT and one paid time. A void or a confirmed reject of the bill's last unpaid order also finishes the bill when everything else is paid. Delivery orders cannot be split.
 - Order numbers (`CB-1001`...), today's list, active list, and a live event stream for POS, kitchen and dashboard.
+- **Backup status on the dashboard** (Owner, Manager): when the daily database backup last succeeded, and a red "Database backup is overdue" bar when that is more than 26 hours ago.
 
 ## 5. Stock (`/liff/stock`, mobile)
 

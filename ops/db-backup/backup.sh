@@ -3,7 +3,7 @@
 # backup.sh list     list the stored copies
 # backup.sh get NAME write one stored copy to standard output
 # Any problem ends with a non-zero exit code and nothing old is deleted.
-set -euo pipefail
+set -Eeuo pipefail   # -E: the FAILED line below is also written when a helper function fails
 : "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_ACCESS_KEY_ID:?}" "${S3_SECRET_ACCESS_KEY:?}"
 KEEP_DAYS="${KEEP_DAYS:-30}"       # every daily copy is kept this long
 KEEP_MONTHS="${KEEP_MONTHS:-12}"   # the first copy of each month is kept this long
@@ -68,4 +68,16 @@ for f in "${all[@]}"; do
   rc deletefile "$STORE/$f"; left=$((left - 1)); removed=$((removed + 1))
 done
 rm -rf "$work"
+
+# A small note for the dashboard ("Last backup ..."), only after a good run. It goes into another bucket, so the web service
+# needs no key to the backups. If it cannot be written the backup itself is still good: the dashboard will say "overdue".
+if [ -n "${STATUS_S3_BUCKET:-}" ]; then
+  export RCLONE_CONFIG_S_TYPE=s3 RCLONE_CONFIG_S_PROVIDER=Other RCLONE_CONFIG_S_NO_CHECK_BUCKET=true RCLONE_CONFIG_S_FORCE_PATH_STYLE=false \
+    RCLONE_CONFIG_S_ENDPOINT="$STATUS_S3_ENDPOINT" RCLONE_CONFIG_S_REGION="${STATUS_S3_REGION:-auto}" \
+    RCLONE_CONFIG_S_ACCESS_KEY_ID="$STATUS_S3_ACCESS_KEY_ID" RCLONE_CONFIG_S_SECRET_ACCESS_KEY="$STATUS_S3_SECRET_ACCESS_KEY"
+  orders=$(awk '$1=="orders"{print $2}' <<<"$got")
+  printf '{"finishedAt":"%s","copies":%d,"orders":%d}' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$left" "$orders" > /tmp/status.json
+  # At most a minute: a storage problem here must not keep a finished backup job hanging.
+  if timeout 60 rclone --log-level ERROR --retries 2 --low-level-retries 2 --contimeout 10s --timeout 20s copyto /tmp/status.json "S:$STATUS_S3_BUCKET/${STATUS_KEY:-status/backup.json}"; then say "dashboard note written"; else say "WARNING: the dashboard note could not be written"; fi
+fi
 say "DONE: $left copies stored, $removed old ones removed"
