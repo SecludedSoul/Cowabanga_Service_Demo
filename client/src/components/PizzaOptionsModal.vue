@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import MenuPhoto from '@/components/MenuPhoto.vue';
 import { useScrollLock } from '@/lib/scrollLock';
 import { formatTHBLong } from '@/lib/format';
 import { HALF_HALF_SIZES, SIZE_LABEL } from '@/lib/types';
@@ -151,24 +152,27 @@ const eyebrow = computed(() => (halfHalf.value ? (step.value === 2 ? 'Half & Hal
           <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Add-ons <span class="normal-case">(optional)</span></span>
           <span v-if="ticked.length" class="font-label text-label-sm text-brand-yellow tabular-nums">{{ ticked.length }} selected</span>
         </div>
-        <div class="flex flex-col gap-gutter-xs overflow-y-auto pr-gutter-xs overscroll-contain min-h-0" :class="halfHalf ? 'flex-1' : 'max-h-60'" role="group" aria-label="Add-ons">
+        <!-- Small photo blocks; the list scrolls inside the window when there are many -->
+        <div class="grid auto-rows-max gap-gutter-sm overflow-y-auto pr-gutter-xs overscroll-contain min-h-0" :class="halfHalf ? 'flex-1 grid-cols-3 sm:grid-cols-4' : 'grid-cols-3 max-h-80'" role="group" aria-label="Add-ons">
           <button
             v-for="a in addOnList"
             :key="a.id"
             type="button"
             role="checkbox"
             :aria-checked="isOn(a.id)"
-            class="w-full min-h-[56px] shrink-0 px-gutter-md rounded-xl border flex items-center justify-between gap-gutter-sm text-left transition-colors"
+            :aria-label="`${a.name} +${a.price}฿`"
+            class="relative rounded-xl border-2 overflow-hidden flex flex-col text-left transition-colors"
             :class="isOn(a.id) ? 'border-brand-yellow bg-dark-surface-container-high' : 'border-dark-outline-variant bg-dark-surface hover:border-brand-yellow'"
             @click="toggle(a.id)"
           >
-            <span class="flex items-center gap-gutter-sm min-w-0">
-              <span class="w-6 h-6 shrink-0 rounded-md border flex items-center justify-center" :class="isOn(a.id) ? 'bg-brand-yellow border-brand-yellow text-on-brand-yellow' : 'border-dark-outline-variant'">
-                <span v-if="isOn(a.id)" class="material-symbols-outlined" style="font-size: 18px" aria-hidden="true">check</span>
-              </span>
-              <span class="font-title text-title-md truncate">{{ a.name }}</span>
+            <MenuPhoto :menu="a" small class="w-full h-20 shrink-0" />
+            <span v-if="isOn(a.id)" class="absolute top-1 right-1 w-7 h-7 rounded-full bg-brand-yellow text-on-brand-yellow flex items-center justify-center shadow">
+              <span class="material-symbols-outlined" style="font-size: 20px" aria-hidden="true">check</span>
             </span>
-            <span class="font-title text-title-md text-brand-yellow tabular-nums shrink-0">+{{ a.price.toLocaleString('en-US') }}฿</span>
+            <span class="flex-1 w-full p-gutter-sm flex flex-col justify-between gap-gutter-xs">
+              <span class="font-label text-label-md leading-tight line-clamp-2">{{ a.name }}</span>
+              <span class="font-title text-title-md text-brand-yellow tabular-nums">+{{ a.price.toLocaleString('en-US') }}฿</span>
+            </span>
           </button>
         </div>
       </div>

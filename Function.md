@@ -25,7 +25,7 @@ In demo mode (`LIFF_MOCK`) staff screens run in a normal browser with a switcher
 
 - **Menu grid** with a search box and category tabs (All, Signature Pizzas, Drinks), photo or branded fallback card, and a "from ฿" price for sized pizzas. Add-ons are not sold from the grid; they are ticked on the pizza.
 - **Options window** when a pizza is tapped:
-  - Pizza with sizes: choose **Small tray / Medium tray / Slice** and, on the same screen, tick optional **add-ons** (extra cheese, dips...). Nothing ticked = no add-on.
+  - Pizza with sizes: choose **Small tray / Medium tray / Slice** and, on the same screen, tap optional **add-ons** (extra cheese, dips...) shown as small photo blocks. Nothing ticked = no add-on.
   - **Half & Half:** step 1 choose the tray size (Small or Medium) and the pizza on each half; step 2 choose add-ons. Priced like any menu item, per size.
   - A pizza with one size and no add-ons configured goes straight into the cart. Drinks go straight into the cart.
   - The window has a fixed size and scrolls inside, so a long menu never breaks the layout.
