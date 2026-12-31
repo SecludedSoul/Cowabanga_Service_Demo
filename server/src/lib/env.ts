@@ -77,9 +77,4 @@ export const env = {
   receiptAddress: (process.env.RECEIPT_ADDRESS ?? '').split('|').map((s) => s.trim()).filter(Boolean),
   receiptTaxId: process.env.RECEIPT_TAX_ID || '',
   receiptBranch: process.env.RECEIPT_BRANCH || 'Head Office',
-  /**
-   * ON until the Revenue Department has approved the POS for abbreviated tax invoices: every receipt says
-   * "TEST PRINT - NOT A TAX INVOICE". Set RECEIPT_TEST_BANNER=false only after that approval.
-   */
-  receiptTestBanner: process.env.RECEIPT_TEST_BANNER !== 'false',
 };

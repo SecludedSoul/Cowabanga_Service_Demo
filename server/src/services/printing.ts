@@ -211,15 +211,15 @@ function renderReceipt(r: ReceiptInput, reprintAt: Date | null): Buffer {
 
   const p = new EscPos();
   p.align('center');
-  if (env.receiptTestBanner) p.bold(true).line('*** TEST PRINT - NOT A TAX INVOICE ***').bold(false).line();
   p.bold(true).size(1, 2).line(env.receiptShopName).size(1, 1).bold(false);
   for (const a of env.receiptAddress) p.line(a);
   if (env.receiptTaxId) p.line(`Tax ID ${env.receiptTaxId} (${env.receiptBranch})`);
-  p.line().bold(true).line('RECEIPT / ABBREVIATED TAX INVOICE').bold(false).line('(VAT INCLUDED)');
+  // A plain receipt (owner, 2026-12-31: no TEST PRINT banner). Not titled a tax invoice and no document number: an abbreviated
+  // tax invoice needs the Revenue Department's approval of the POS and a running number first (postponed, see Claude.md).
+  p.line().bold(true).line('RECEIPT').bold(false).line('(VAT INCLUDED)');
   if (reprintAt) p.bold(true).line(`** REPRINT ${bangkokDateTime(reprintAt)} **`).bold(false);
   p.align('left').rule();
 
-  p.line(leftRight('Doc no : (pending)', 'POS ID: (pending)'));
   p.line(`Date   : ${bangkokDateTime(r.paidAt)}`);
   const cashier = `Cashier: ${personName(r.cashierName)}`.slice(0, 26);
   if (r.orderNumbers.length === 1) p.line(leftRight(`Order  : ${r.orderNumbers[0]}`, cashier));
@@ -273,7 +273,6 @@ function renderReceipt(r: ReceiptInput, reprintAt: Date | null): Buffer {
   p.line(leftRight(`Paid by ${r.methodLabel}`, money(r.total.toNumber())));
   p.rule();
   p.align('center').line('Thank you!');
-  if (env.receiptTestBanner) p.line().bold(true).line('*** TEST PRINT - NOT A TAX INVOICE ***').bold(false);
   p.align('left').cut(4);
   return p.bytes();
 }
