@@ -36,7 +36,6 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 | `PRINTER_HOST`, `PRINTER_PORT` | **Leave empty on Railway.** Only for a server running inside the shop network (prints kitchen tickets and receipts over raw TCP, default port 9100). Railway cannot reach a printer in the shop; a Print Bridge is planned for that. |
 | `PRINT_BRIDGE_TOKEN` | Optional. Secret (24+ characters) shared with the Print Bridge program in the shop; set = production prints through the bridge. Never paste it into chat or git. |
 | `RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`, `RECEIPT_BRANCH` | Receipt header (address lines separated by `\|`, branch default `Head Office`). Keep the real values in the server's env only, never in git. |
-| `RECEIPT_TEST_BANNER` | Default on: every receipt says "TEST PRINT - NOT A TAX INVOICE". Set `false` only after the Revenue Department has approved the POS for abbreviated tax invoices. |
 | `PHOTO_S3_ENDPOINT`, `PHOTO_S3_BUCKET`, `PHOTO_S3_REGION`, `PHOTO_S3_ACCESS_KEY_ID`, `PHOTO_S3_SECRET_ACCESS_KEY` | Menu photo uploads: references to the bucket, e.g. `${{menu-photos.ENDPOINT}}`, `.BUCKET`, `.REGION`, `.ACCESS_KEY_ID`, `.SECRET_ACCESS_KEY`. Unset = uploads answer 503, everything else works. |
 | `LINE_BATCH_SECONDS` | Optional, default `60`. Orders that arrive within this many seconds of the last kitchen LINE message are merged into one message (`0` = send every order separately). |
 
@@ -53,7 +52,7 @@ latest Prisma (v7) instead of the pinned v6 in `server/`.
 ## Print Bridge (receipts and kitchen tickets in production)
 
 1. On the shop computer (for now the shop Mac) copy `bridge/.env.example` to `bridge/.env` and fill it in: the site address, `PRINTER_HOST=192.168.1.242`, and a new token (`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`).
-2. In Railway Variables set `PRINT_BRIDGE_TOKEN` to the same token and the receipt header variables (`RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`); Railway redeploys. Do NOT set `PRINTER_HOST` on Railway.
+2. In Railway Variables set `PRINT_BRIDGE_TOKEN` to the same token and the receipt header variables (`RECEIPT_SHOP_NAME`, `RECEIPT_ADDRESS`, `RECEIPT_TAX_ID`; the receipt has no TEST PRINT banner since 2026-12-31, so a leftover `RECEIPT_TEST_BANNER` does nothing); Railway redeploys. Do NOT set `PRINTER_HOST` on Railway.
 3. On the shop computer run `caffeinate -is npm run bridge` from the repo (Mac; elsewhere `npm run bridge`). It logs `connected to …` and every printed slip. Keep it running and the computer awake; when it is off, slips are skipped and the shop keeps working.
 4. The POS shows the **Receipts** button while the bridge is connected.
 

@@ -8,7 +8,9 @@ const props = defineProps<{ menu: MenuItem; small?: boolean }>();
 // null imageUrl or a 404 both end up on the branded fallback — never a broken-image icon.
 const failed = ref(false);
 // Wide photos (pizzas) fill the frame. Tall or square ones (bottles, cans, cups) would lose their top and bottom, so they are
-// shown whole, and the photo's own left and right edges are stretched out to fill the sides: a white background stays white.
+// shown whole, with a blurred, enlarged copy of the same photo filling the sides (a white background stays white). Until
+// 2026-12-31 the photo's outermost columns were stretched sideways instead: fine on a plain studio background, but a photo
+// taken on an iPad with a real background showed long smeared streaks on both sides.
 const whole = ref(false);
 function onLoad(e: Event) {
   const img = e.target as HTMLImageElement;
@@ -18,7 +20,6 @@ watch(() => props.menu.imageUrl, () => {
   failed.value = false;
   whole.value = false;
 });
-const edge = (side: 'left' | 'right') => ({ backgroundImage: `url(${JSON.stringify(props.menu.imageUrl)})`, backgroundSize: '4000% 100%', backgroundPosition: `${side} center` });
 
 const fallbackIcon = (c: MenuItem['category']) =>
   c === 'DRINK' ? 'local_drink' : c === 'ADD_ON' ? 'water_drop' : 'local_pizza';
@@ -26,10 +27,7 @@ const fallbackIcon = (c: MenuItem['category']) =>
 
 <template>
   <div v-if="menu.imageUrl && !failed" class="relative overflow-hidden">
-    <template v-if="whole">
-      <div class="absolute inset-y-0 left-0 w-1/2" :style="edge('left')"></div>
-      <div class="absolute inset-y-0 right-0 w-1/2" :style="edge('right')"></div>
-    </template>
+    <img v-if="whole" :src="menu.imageUrl" alt="" aria-hidden="true" class="absolute -inset-12 w-[calc(100%+6rem)] h-[calc(100%+6rem)] max-w-none object-cover blur-xl" />
     <img :src="menu.imageUrl" :alt="menu.name" loading="lazy" class="absolute inset-0 w-full h-full" :class="whole ? 'object-contain' : 'object-cover'" @load="onLoad" @error="failed = true" />
   </div>
   <div
